@@ -19,7 +19,7 @@ env:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # Match android.yml for consistency
     timeout-minutes: 60
     strategy:
       matrix:
@@ -118,6 +118,11 @@ jobs:
           fi
 
       - name: Build APK for ${{ matrix.abi }}
+        env:
+          RDPSYNC_RELEASE_STORE_FILE: ${{ env.RDPSYNC_RELEASE_STORE_FILE }}
+          RDPSYNC_RELEASE_STORE_PASSWORD: ${{ env.RDPSYNC_RELEASE_STORE_PASSWORD }}
+          RDPSYNC_RELEASE_KEY_ALIAS: ${{ env.RDPSYNC_RELEASE_KEY_ALIAS }}
+          RDPSYNC_RELEASE_KEY_PASSWORD: ${{ env.RDPSYNC_RELEASE_KEY_PASSWORD }}
         run: |
           ./gradlew --no-daemon \
             -PnativeAbis=${{ matrix.abi }} \
@@ -154,7 +159,7 @@ jobs:
 
   release:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # Match build job
     if: github.event_name == 'push'
     
     steps:
