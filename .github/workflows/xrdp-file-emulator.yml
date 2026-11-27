@@ -3,8 +3,9 @@ name: xrdp clipboard and RDPDR drive Android integration
 on:
   pull_request:
     branches: [main, master]
-  push:
-    branches: [main, master]
+  # Disabled: file tests only run on PR or manual dispatch
+  # push:
+  #   branches: [main, master]
   workflow_dispatch:
 
 permissions:

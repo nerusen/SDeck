@@ -1,0 +1,234 @@
+name: Build and Release APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write  # Required for creating releases
+
+concurrency:
+  group: build-release-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  APP_NAME: SDeck
+  JAVA_VERSION: '21'  # Match android.yml for consistency
+  ANDROID_NDK: /usr/local/lib/android/sdk/ndk/28.0.13004108
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        # Start with arm64-v8a only for faster first build
+        # Uncomment x86_64 when needed: abi: [arm64-v8a, x86_64]
+        abi: [arm64-v8a]
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # Full history for version extraction
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+
+      - name: Install Android components
+        run: |
+          sdkmanager "platforms;android-35" \
+                     "build-tools;35.0.0" \
+                     "ndk;28.0.13004108" \
+                     "cmake;3.22.1"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Extract version and commit info
+        id: version
+        run: |
+          VERSION_NAME=$(grep 'versionName = ' app/build.gradle.kts | sed -E 's/.*versionName = "(.*)".*/\1/')
+          SHORT_SHA=$(git rev-parse --short=7 HEAD)
+          echo "VERSION_NAME=$VERSION_NAME" >> $GITHUB_OUTPUT
+          echo "SHORT_SHA=$SHORT_SHA" >> $GITHUB_OUTPUT
+          echo "VERSION_NAME=$VERSION_NAME" >> $GITHUB_ENV
+          echo "SHORT_SHA=$SHORT_SHA" >> $GITHUB_ENV
+          echo "Build version: $VERSION_NAME ($SHORT_SHA)"
+
+      - name: Cache native dependencies
+        uses: actions/cache@v4
+        with:
+          path: build/freerdp-android
+          key: native-${{ matrix.abi }}-${{ runner.os }}-${{ hashFiles('scripts/native-env.sh', 'scripts/build-openssl-android.sh', 'scripts/build-freerdp-android.sh', 'scripts/patch-freerdp-flow-control.py') }}
+          restore-keys: |
+            native-${{ matrix.abi }}-${{ runner.os }}-
+
+      - name: Build native libraries for ${{ matrix.abi }}
+        env:
+          ANDROID_NDK: ${{ env.ANDROID_NDK }}
+          ABI: ${{ matrix.abi }}
+          JOBS: 4
+        run: |
+          export ANDROID_HOME=$ANDROID_SDK_ROOT
+          bash scripts/build-native.sh
+
+      - name: Setup signing configuration
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "Using production keystore from secrets"
+            mkdir -p "$RUNNER_TEMP/keystore"
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$RUNNER_TEMP/keystore/release.p12"
+            echo "RDPSYNC_RELEASE_STORE_FILE=$RUNNER_TEMP/keystore/release.p12" >> $GITHUB_ENV
+            echo "RDPSYNC_RELEASE_STORE_PASSWORD=$KEYSTORE_PASSWORD" >> $GITHUB_ENV
+            echo "RDPSYNC_RELEASE_KEY_ALIAS=$KEY_ALIAS" >> $GITHUB_ENV
+            echo "RDPSYNC_RELEASE_KEY_PASSWORD=$KEY_PASSWORD" >> $GITHUB_ENV
+          else
+            echo "No keystore secrets found, generating temporary keystore"
+            mkdir -p "$RUNNER_TEMP/keystore"
+            keytool -genkeypair -v \
+              -keystore "$RUNNER_TEMP/keystore/release.p12" \
+              -storetype PKCS12 \
+              -alias temp \
+              -keyalg RSA -keysize 2048 \
+              -validity 365 \
+              -storepass temppass \
+              -keypass temppass \
+              -dname "CN=Temporary Build, OU=CI, O=GitHub Actions, L=Cloud, ST=Virtual, C=US"
+            echo "RDPSYNC_RELEASE_STORE_FILE=$RUNNER_TEMP/keystore/release.p12" >> $GITHUB_ENV
+            echo "RDPSYNC_RELEASE_STORE_PASSWORD=temppass" >> $GITHUB_ENV
+            echo "RDPSYNC_RELEASE_KEY_ALIAS=temp" >> $GITHUB_ENV
+            echo "RDPSYNC_RELEASE_KEY_PASSWORD=temppass" >> $GITHUB_ENV
+            echo "⚠️ WARNING: APK signed with temporary keystore (development only)" >> $GITHUB_STEP_SUMMARY
+          fi
+
+      - name: Build APK for ${{ matrix.abi }}
+        run: |
+          ./gradlew --no-daemon \
+            -PnativeAbis=${{ matrix.abi }} \
+            :app:assembleRelease
+
+      - name: Rename APK
+        run: |
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          OUTPUT_NAME="${{ env.APP_NAME }}-${{ env.VERSION_NAME }}-${{ env.SHORT_SHA }}-${{ matrix.abi }}.apk"
+          
+          if [ -f "$APK_PATH" ]; then
+            mv "$APK_PATH" "$OUTPUT_NAME"
+            echo "APK_FILE=$OUTPUT_NAME" >> $GITHUB_ENV
+            
+            # Generate checksum
+            sha256sum "$OUTPUT_NAME" > "$OUTPUT_NAME.sha256"
+            
+            echo "✅ Built: $OUTPUT_NAME" >> $GITHUB_STEP_SUMMARY
+            ls -lh "$OUTPUT_NAME"
+          else
+            echo "❌ Error: APK not found at $APK_PATH" >> $GITHUB_STEP_SUMMARY
+            exit 1
+          fi
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-${{ matrix.abi }}-${{ github.sha }}
+          path: |
+            ${{ env.APK_FILE }}
+            ${{ env.APK_FILE }}.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push'
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Extract version info
+        id: version
+        run: |
+          VERSION_NAME=$(grep 'versionName = ' app/build.gradle.kts | sed -E 's/.*versionName = "(.*)".*/\1/')
+          SHORT_SHA=$(git rev-parse --short=7 HEAD)
+          TAG_NAME="v$VERSION_NAME-$SHORT_SHA"
+          echo "VERSION_NAME=$VERSION_NAME" >> $GITHUB_OUTPUT
+          echo "SHORT_SHA=$SHORT_SHA" >> $GITHUB_OUTPUT
+          echo "TAG_NAME=$TAG_NAME" >> $GITHUB_OUTPUT
+
+      - name: Download all APK artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: apk-*
+
+      - name: Prepare release files
+        run: |
+          mkdir -p release-files
+          find artifacts -name "*.apk" -exec cp {} release-files/ \;
+          find artifacts -name "*.sha256" -exec cp {} release-files/ \;
+          ls -lh release-files/
+          
+          echo "## 📦 Release Files" >> release-notes.md
+          echo "" >> release-notes.md
+          echo "**Version:** ${{ steps.version.outputs.VERSION_NAME }}" >> release-notes.md
+          echo "**Commit:** \`${{ steps.version.outputs.SHORT_SHA }}\`" >> release-notes.md
+          echo "**Date:** $(date -u +'%Y-%m-%d %H:%M:%S UTC')" >> release-notes.md
+          echo "" >> release-notes.md
+          echo "### APK Files:" >> release-notes.md
+          for file in release-files/*.apk; do
+            filename=$(basename "$file")
+            size=$(ls -lh "$file" | awk '{print $5}')
+            echo "- **$filename** ($size)" >> release-notes.md
+          done
+          echo "" >> release-notes.md
+          echo "### Installation:" >> release-notes.md
+          echo "1. Download the APK for your device architecture" >> release-notes.md
+          echo "2. Enable \"Install from unknown sources\" in Android settings" >> release-notes.md
+          echo "3. Install the APK" >> release-notes.md
+          echo "" >> release-notes.md
+          echo "### SHA256 Checksums:" >> release-notes.md
+          echo "\`\`\`" >> release-notes.md
+          cat release-files/*.sha256 >> release-notes.md
+          echo "\`\`\`" >> release-notes.md
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v1
+        with:
+          tag_name: ${{ steps.version.outputs.TAG_NAME }}
+          name: ${{ env.APP_NAME }} ${{ steps.version.outputs.VERSION_NAME }} (${{ steps.version.outputs.SHORT_SHA }})
+          body_path: release-notes.md
+          files: release-files/*
+          draft: false
+          prerelease: false
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Release summary
+        run: |
+          echo "## ✅ Release Created" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Tag:** ${{ steps.version.outputs.TAG_NAME }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Files:**" >> $GITHUB_STEP_SUMMARY
+          ls -lh release-files/ | tail -n +2 | awk '{print "- " $9 " (" $5 ")"}' >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "🔗 [View Release](https://github.com/${{ github.repository }}/releases/tag/${{ steps.version.outputs.TAG_NAME }})" >> $GITHUB_STEP_SUMMARY

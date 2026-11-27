@@ -3,8 +3,9 @@ name: Android API29 fullscreen and IME regression
 on:
   pull_request:
     branches: [main, master]
-  push:
-    branches: [main, master]
+  # Disabled: API29 tests only run on PR or manual dispatch
+  # push:
+  #   branches: [main, master]
   workflow_dispatch:
 
 permissions:
