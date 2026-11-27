@@ -1,0 +1,107 @@
+{
+  "schema": 1,
+  "after_only": true,
+  "methods": {
+    "narrowLargeText": {
+      "locale": "en",
+      "dark": false,
+      "font_scale": 1.5,
+      "actual_width_dp": 320,
+      "suffixes": [
+        "drive-stop-confirmation",
+        "editor-validation",
+        "error",
+        "locked",
+        "plaintext-warning",
+        "previous-fingerprint",
+        "profiles",
+        "save-busy-action",
+        "session-menu-open",
+        "session-menu-shortcuts",
+        "settings-options"
+      ]
+    },
+    "expandedWidth": {
+      "locale": "zh",
+      "dark": false,
+      "font_scale": 1.5,
+      "actual_width_dp": 600,
+      "suffixes": [
+        "changed",
+        "detail",
+        "editor",
+        "profiles",
+        "session-menu-open",
+        "settings-options"
+      ]
+    },
+    "englishLight": {
+      "locale": "en",
+      "dark": false,
+      "font_scale": 1.0,
+      "actual_width_dp": 320,
+      "suffixes": [
+        "changed",
+        "delete-confirmation",
+        "detail",
+        "drive_accepted",
+        "drive_accepted_rw",
+        "drive_off",
+        "drive_requested",
+        "drive_revoked",
+        "drive_unsupported",
+        "editor",
+        "empty",
+        "plaintext-warning",
+        "profiles",
+        "trust",
+        "webdav"
+      ]
+    },
+    "englishDark": {
+      "locale": "en",
+      "dark": true,
+      "font_scale": 1.0,
+      "actual_width_dp": 320,
+      "suffixes": [
+        "changed",
+        "detail",
+        "editor",
+        "profiles",
+        "session-menu-open",
+        "settings",
+        "webdav"
+      ]
+    },
+    "chineseLight": {
+      "locale": "zh",
+      "dark": false,
+      "font_scale": 1.0,
+      "actual_width_dp": 320,
+      "suffixes": [
+        "detail",
+        "drive_accepted",
+        "editor",
+        "empty",
+        "profiles",
+        "trust",
+        "webdav"
+      ]
+    },
+    "chineseDark": {
+      "locale": "zh",
+      "dark": true,
+      "font_scale": 1.0,
+      "actual_width_dp": 320,
+      "suffixes": [
+        "changed",
+        "editor",
+        "plaintext-warning",
+        "profiles",
+        "session-menu-open",
+        "settings",
+        "webdav"
+      ]
+    }
+  }
+}

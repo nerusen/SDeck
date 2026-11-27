@@ -1,0 +1,107 @@
+name: Android CI
+
+on:
+  push:
+    branches: [ master, main ]
+  pull_request:
+    branches: [ master, main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      ANDROID_NDK: /usr/local/lib/android/sdk/ndk/28.0.13004108
+      JOBS: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Install Android packages
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;28.0.13004108" "cmake;3.22.1"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Cache pinned native dependency sources and build intermediates
+        uses: actions/cache@v4
+        with:
+          path: build/freerdp-android
+          key: native-arm64-${{ runner.os }}-${{ hashFiles('scripts/native-env.sh', 'scripts/build-openssl-android.sh', 'scripts/build-freerdp-android.sh', 'scripts/patch-freerdp-flow-control.py') }}
+          # Reuse only intermediates; the pinned source check and CMake/native build always run.
+          restore-keys: |
+            native-arm64-${{ runner.os }}-
+      - name: Build real FreeRDP/OpenSSL/JNI runtime
+        run: bash scripts/build-native.sh
+      - name: Native production-source regression tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libssl-dev
+          bash scripts/test-native.sh
+          python3 scripts/test-native-notices.py
+          python3 scripts/collect-native-notices.py --check
+          python3 scripts/fixtures/test_collect_android_evidence.py
+          python3 scripts/test-ime-setting-readiness.py
+          python3 scripts/test-fixture-dump-projection.py
+          python3 scripts/fixtures/test_record_ime_environment.py
+          python3 scripts/fixtures/test_emulator_boot_health.py
+          python3 scripts/fixtures/test_network_readiness.py
+          python3 scripts/fixtures/test_xrdp_drive_files.py
+          python3 scripts/fixtures/test_xrdp_drive_pressure.py
+          python3 scripts/test-freerdp-flow-patch.py
+          python3 scripts/test-product-ui.py
+          python3 scripts/fixtures/test_collect_product_ui.py
+      - name: Configure persistent official release keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.RDPSYNC_RELEASE_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p "$RUNNER_TEMP/keystore"
+            printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > "$RUNNER_TEMP/keystore/rdpsync-release.p12"
+            echo "RDPSYNC_RELEASE_STORE_FILE=$RUNNER_TEMP/keystore/rdpsync-release.p12" >> "$GITHUB_ENV"
+            echo "RDPSYNC_REQUIRE_OFFICIAL_SIGNER=1" >> "$GITHUB_ENV"
+          fi
+      - name: Unit tests, lint, debug and release APKs
+        env:
+          RDPSYNC_RELEASE_STORE_PASSWORD: ${{ secrets.RDPSYNC_RELEASE_STORE_PASSWORD }}
+          RDPSYNC_RELEASE_KEY_ALIAS: ${{ secrets.RDPSYNC_RELEASE_KEY_ALIAS }}
+          RDPSYNC_RELEASE_KEY_PASSWORD: ${{ secrets.RDPSYNC_RELEASE_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
+      - name: Verify JNI exports, launcher activity, official signature and 16 KiB alignment
+        run: |
+          python3 -u scripts/verify-apk.py app/build/outputs/apk/debug/app-debug.apk
+          python3 -u scripts/verify-apk.py app/build/outputs/apk/release/app-release.apk | tee build/apk-verification.txt
+          cp app/build/outputs/apk/release/app-release.apk RDPsync-v1.4.0-arm64-v8a.apk
+          sha256sum RDPsync-v1.4.0-arm64-v8a.apk | tee RDPsync-v1.4.0-arm64-v8a.apk.sha256
+      - name: Upload installable release APK and evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: rdpsync-release-arm64-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            RDPsync-v1.4.0-arm64-v8a.apk
+            RDPsync-v1.4.0-arm64-v8a.apk.sha256
+            build/apk-verification.txt
+            build/freerdp-android/rdpsync-native-provenance-arm64-v8a.json
+          if-no-files-found: error
+      - name: Upload test and lint reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rdpsync-reports-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            app/build/reports
+            app/build/test-results
+            build/native-tests
