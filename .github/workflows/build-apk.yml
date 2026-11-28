@@ -3,6 +3,7 @@ name: Build and Release APK
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
   workflow_dispatch:
 
 permissions:
@@ -14,24 +15,22 @@ concurrency:
 
 env:
   APP_NAME: SDeck
-  JAVA_VERSION: '21'  # Match android.yml for consistency
+  JAVA_VERSION: '21'
   ANDROID_NDK: /usr/local/lib/android/sdk/ndk/28.0.13004108
 
 jobs:
   build:
-    runs-on: ubuntu-24.04  # Match android.yml for consistency
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       matrix:
-        # Start with arm64-v8a only for faster first build
-        # Uncomment x86_64 when needed: abi: [arm64-v8a, x86_64]
         abi: [arm64-v8a]
     
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0  # Full history for version extraction
+          fetch-depth: 0  # Full history for version extraction and commit logs
 
       - name: Set up JDK
         uses: actions/setup-java@v4
@@ -162,8 +161,9 @@ jobs:
 
   release:
     needs: build
-    runs-on: ubuntu-24.04  # Match build job
-    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    # Only create release if build succeeded and event is push
+    if: ${{ needs.build.result == 'success' && github.event_name == 'push' }}
     
     steps:
       - name: Checkout code
@@ -175,11 +175,21 @@ jobs:
         id: version
         run: |
           VERSION_NAME=$(grep 'versionName = ' app/build.gradle.kts | sed -E 's/.*versionName = "(.*)".*/\1/')
+          VERSION_CODE=$(grep 'versionCode = ' app/build.gradle.kts | sed -E 's/.*versionCode = ([0-9]+).*/\1/')
           SHORT_SHA=$(git rev-parse --short=7 HEAD)
-          TAG_NAME="v$VERSION_NAME-$SHORT_SHA"
+          
+          # Use v{version} for version tags, v{version}-{commit} for regular commits
+          if [[ $GITHUB_REF == refs/tags/v* ]]; then
+            TAG_NAME="${GITHUB_REF#refs/tags/}"
+          else
+            TAG_NAME="v$VERSION_NAME-$SHORT_SHA"
+          fi
+          
           echo "VERSION_NAME=$VERSION_NAME" >> $GITHUB_OUTPUT
+          echo "VERSION_CODE=$VERSION_CODE" >> $GITHUB_OUTPUT
           echo "SHORT_SHA=$SHORT_SHA" >> $GITHUB_OUTPUT
           echo "TAG_NAME=$TAG_NAME" >> $GITHUB_OUTPUT
+          echo "IS_VERSION_TAG=$([[ $GITHUB_REF == refs/tags/v* ]] && echo 'true' || echo 'false')" >> $GITHUB_OUTPUT
 
       - name: Download all APK artifacts
         uses: actions/download-artifact@v4
@@ -193,41 +203,87 @@ jobs:
           find artifacts -name "*.apk" -exec cp {} release-files/ \;
           find artifacts -name "*.sha256" -exec cp {} release-files/ \;
           ls -lh release-files/
+
+      - name: Generate detailed release notes
+        run: |
+          cat << 'EOF' > release-notes.md
+          ## 📦 SDeck ${{ steps.version.outputs.VERSION_NAME }}
           
-          echo "## 📦 Release Files" >> release-notes.md
-          echo "" >> release-notes.md
-          echo "**Version:** ${{ steps.version.outputs.VERSION_NAME }}" >> release-notes.md
-          echo "**Commit:** \`${{ steps.version.outputs.SHORT_SHA }}\`" >> release-notes.md
-          echo "**Date:** $(date -u +'%Y-%m-%d %H:%M:%S UTC')" >> release-notes.md
-          echo "" >> release-notes.md
-          echo "### APK Files:" >> release-notes.md
+          **Build Metadata:**
+          - **Version:** ${{ steps.version.outputs.VERSION_NAME }} (versionCode ${{ steps.version.outputs.VERSION_CODE }})
+          - **Commit:** [`${{ steps.version.outputs.SHORT_SHA }}`](https://github.com/${{ github.repository }}/commit/${{ github.sha }})
+          - **Target Architecture:** `arm64-v8a`
+          - **Package ID:** `com.nelsencreative.sdeck`
+          - **Build Date:** $(date -u +'%Y-%m-%d %H:%M:%S UTC')
+          
+          ---
+          
+          ### 📥 Installation & Notes
+          
+          **Requirements:**
+          - Android 8.0+ (API 26)
+          - `arm64-v8a` processor architecture
+          - ~40 MB storage space
+          
+          **Installation Steps:**
+          1. Download `SDeck-${{ steps.version.outputs.VERSION_NAME }}-${{ steps.version.outputs.SHORT_SHA }}-arm64-v8a.apk` below
+          2. Enable "Install from unknown sources" in Android settings
+          3. Install the APK and grant network permissions
+          
+          ---
+          
+          ### 📂 Release Files
+          
+          EOF
+          
           for file in release-files/*.apk; do
             filename=$(basename "$file")
             size=$(ls -lh "$file" | awk '{print $5}')
-            echo "- **$filename** ($size)" >> release-notes.md
+            echo "**📱 $filename** ($size)" >> release-notes.md
           done
+          
           echo "" >> release-notes.md
-          echo "### Installation:" >> release-notes.md
-          echo "1. Download the APK for your device architecture" >> release-notes.md
-          echo "2. Enable \"Install from unknown sources\" in Android settings" >> release-notes.md
-          echo "3. Install the APK" >> release-notes.md
+          echo "---" >> release-notes.md
           echo "" >> release-notes.md
-          echo "### SHA256 Checksums:" >> release-notes.md
+          echo "### 🔐 SHA256 Checksums" >> release-notes.md
+          echo "" >> release-notes.md
           echo "\`\`\`" >> release-notes.md
           cat release-files/*.sha256 >> release-notes.md
           echo "\`\`\`" >> release-notes.md
+          echo "" >> release-notes.md
+          echo "---" >> release-notes.md
+          echo "" >> release-notes.md
+          echo "### 📝 What's Changed" >> release-notes.md
+          echo "" >> release-notes.md
+          
+          # Extract commit history since last tag (or last 10 commits if no tags exist)
+          PREV_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+          if [ -n "$PREV_TAG" ]; then
+            echo "Commits since $PREV_TAG:" >> release-notes.md
+            echo "" >> release-notes.md
+            git log $PREV_TAG..HEAD --pretty=format:"- %s ([%h](https://github.com/${{ github.repository }}/commit/%H))" --no-merges >> release-notes.md
+          else
+            echo "Recent commits:" >> release-notes.md
+            echo "" >> release-notes.md
+            git log -10 --pretty=format:"- %s ([%h](https://github.com/${{ github.repository }}/commit/%H))" --no-merges >> release-notes.md
+          fi
+          
+          echo "" >> release-notes.md
+          echo "" >> release-notes.md
+          echo "---" >> release-notes.md
+          echo "" >> release-notes.md
+          echo "_SDeck — A modern Android RDP client by **Nelsen Chandra** (**Nelsen Creative**)_" >> release-notes.md
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v1
         with:
           tag_name: ${{ steps.version.outputs.TAG_NAME }}
-          name: ${{ env.APP_NAME }} ${{ steps.version.outputs.VERSION_NAME }} (${{ steps.version.outputs.SHORT_SHA }})
+          name: SDeck ${{ steps.version.outputs.VERSION_NAME }} (${{ steps.version.outputs.SHORT_SHA }})
           body_path: release-notes.md
           files: release-files/*
           draft: false
-          prerelease: false
+          prerelease: ${{ steps.version.outputs.IS_VERSION_TAG == 'false' }}
           fail_on_unmatched_files: true
-          generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -236,6 +292,7 @@ jobs:
           echo "## ✅ Release Created" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Tag:** ${{ steps.version.outputs.TAG_NAME }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Type:** ${{ steps.version.outputs.IS_VERSION_TAG == 'true' && 'Version Release' || 'Pre-release Build' }}" >> $GITHUB_STEP_SUMMARY
           echo "**Files:**" >> $GITHUB_STEP_SUMMARY
           ls -lh release-files/ | tail -n +2 | awk '{print "- " $9 " (" $5 ")"}' >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
