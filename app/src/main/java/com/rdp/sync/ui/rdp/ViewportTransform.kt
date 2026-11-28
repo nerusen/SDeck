@@ -47,7 +47,7 @@ class ViewportTransform {
         val oldScale = scale
         val remoteX = (focusX - left) / oldScale
         val remoteY = (focusY - top) / oldScale
-        zoom = (zoom * factor).coerceIn(1f, 4f)
+        zoom = (zoom * factor).coerceIn(1f, 3f)
         panX = focusX - remoteX * scale - (viewWidth - remoteWidth * scale) / 2f + dx
         panY = focusY - remoteY * scale - (viewHeight - remoteHeight * scale) / 2f + dy
         constrain()

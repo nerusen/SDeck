@@ -297,6 +297,11 @@ RDP passwords are not sent and the legacy cloud file is untouched. Import preser
     <string name="troubleshoot_log_level_title">Diagnostic log level</string>
     <string name="log_level_off">Off</string>
     <string name="log_level_warning">Warning</string>
+    <string name="reconnecting">Reconnecting…</string>
+    <string name="auto_reconnect_countdown">Auto-reconnect in %1$d seconds</string>
+    <string name="reconnect_now">Reconnect now</string>
+    <string name="connection_dropped">Connection dropped</string>
+    <string name="paste_clipboard_hud">Paste clipboard</string>
     <string name="log_level_verbose">Verbose</string>
     <string name="troubleshoot_export_title">Diagnostic logs</string>
     <string name="troubleshoot_export_logs">Export logs to Download</string>

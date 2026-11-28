@@ -289,6 +289,11 @@
     <string name="troubleshoot_log_level_title">诊断日志级别</string>
     <string name="log_level_off">关闭</string>
     <string name="log_level_warning">警告</string>
+    <string name="reconnecting">正在重新连接…</string>
+    <string name="auto_reconnect_countdown">将在 %1$d 秒后自动重连</string>
+    <string name="reconnect_now">立即重连</string>
+    <string name="connection_dropped">连接已断开</string>
+    <string name="paste_clipboard_hud">粘贴剪贴板</string>
     <string name="log_level_verbose">详细</string>
     <string name="troubleshoot_export_title">诊断日志</string>
     <string name="troubleshoot_export_logs">导出日志到下载文件夹</string>

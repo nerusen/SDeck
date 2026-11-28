@@ -177,6 +177,8 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     var showDiagnostics by remember { mutableStateOf(false) }
     var diagnostics by remember { mutableStateOf("") }
     var showReconnect by remember { mutableStateOf(false) }
+    var autoReconnectCountdown by remember(endpoint, attempt, credentialsUnavailable) { mutableIntStateOf(-1) }
+    var autoReconnectAttempts by remember(endpoint, attempt, credentialsUnavailable) { mutableIntStateOf(0) }
     var desktopView by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf<RdpDesktopView?>(null) }
     var transferController by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf<TransferController?>(null) }
     var transferSetupError by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf("") }
@@ -301,7 +303,13 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                     } else {
                         transferController?.close()
                         transferController = null
-                        if (previouslyConnected || status.contains("失败")) connecting = false
+                        if (previouslyConnected || status.contains("失败")) {
+                            connecting = false
+                            // Trigger auto-reconnect on unexpected drop (network switch, etc.)
+                            if (previouslyConnected && !isConnected && autoReconnectAttempts < 3 && autoReconnectCountdown < 0) {
+                                autoReconnectCountdown = 3
+                            }
+                        }
                     }
                     if (challenge == null && !isConnected && !hwFallbackRetried && initialHardwareDecode &&
                         status.contains("H.264 硬件解码不兼容")) {
@@ -347,6 +355,17 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         }
     }
     DisposableEffect(input, trustGuard, attemptDriveGrant) { onDispose { attemptDriveGrant.requestRevocation(); trustGuard.invalidate(); input.shutdown() } }
+
+    LaunchedEffect(autoReconnectCountdown) {
+        if (autoReconnectCountdown > 0) {
+            delay(1000)
+            autoReconnectCountdown--
+        } else if (autoReconnectCountdown == 0 && autoReconnectAttempts < 3) {
+            autoReconnectAttempts++
+            autoReconnectCountdown = -1
+            reconnect()
+        }
+    }
 
     fun saveSettings(value: SessionDisplaySettings) {
         val hwChanged = value.hardwareDecode != settings.hardwareDecode
@@ -567,6 +586,47 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
             )
         }
     )
+    
+    if (autoReconnectCountdown > 0) {
+        Box(
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.7f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = SDeckTheme.colors.surface,
+                border = BorderStroke(1.dp, SDeckTheme.colors.border),
+                shadowElevation = 8.dp,
+                modifier = Modifier.padding(24.dp)
+            ) {
+                Column(
+                    Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Box(
+                        Modifier.size(8.dp).clip(CircleShape).background(SDeckTheme.colors.warning)
+                    )
+                    Text(
+                        context.getString(R.string.connection_dropped),
+                        style = SDeckType.labelLarge.copy(color = SDeckTheme.colors.textPrimary, fontWeight = FontWeight.SemiBold)
+                    )
+                    Text(
+                        context.getString(R.string.auto_reconnect_countdown, autoReconnectCountdown),
+                        style = SDeckType.body.copy(color = SDeckTheme.colors.textSecondary),
+                        textAlign = TextAlign.Center
+                    )
+                    SDeckButton(
+                        text = context.getString(R.string.reconnect_now),
+                        onClick = { autoReconnectCountdown = 0 },
+                        variant = SDeckButtonVariant.OnAccent,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+    }
+    
     if (showDriveStatus) SharedDriveStatusDialog(
         state = sharedDriveState,
         onStopSharing = ::revokeSharedDrive,
