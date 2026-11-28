@@ -66,7 +66,7 @@ fun <T> SegmentedControl(
             .fillMaxWidth()
             .height(40.dp)
             .clip(SDeckShape.control)
-            .background(c.glassFill)
+            .background(c.surface)
             .padding(SDeckSpace.s4)
     ) {
         Box(
@@ -75,7 +75,7 @@ fun <T> SegmentedControl(
                 .height(32.dp)
                 .offset { IntOffset(offsetX.value.toInt(), 0) }
                 .clip(SDeckShape.control)
-                .background(c.accentSolid)
+                .background(c.accentPrimary)
         )
         
         Row(
@@ -106,7 +106,7 @@ fun <T> SegmentedControl(
                     Text(
                         text = optionLabel(option),
                         style = SDeckType.secondary.copy(
-                            color = if (isSelected) c.onAccentSolid else c.textSecondary
+                            color = if (isSelected) c.onAccentPrimary else c.textSecondary
                         ),
                         maxLines = 1
                     )

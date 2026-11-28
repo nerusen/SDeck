@@ -42,14 +42,14 @@ fun SDeckIconButton(
                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 .pressFeedback(interaction, enabled = enabled)
                 .clip(SDeckShape.control)
-                .background(c.glassFillRaised)
+                .background(c.surfaceElevated)
                 .layerClickable(onClick = onClick, onClickLabel = contentDescription, interactionSource = interaction),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 painter = icon,
                 contentDescription = contentDescription,
-                tint = if (enabled) c.accent else c.textDisabled,
+                tint = if (enabled) c.accentPrimary else c.textTertiary,
             )
         }
     }

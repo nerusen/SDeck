@@ -16,11 +16,11 @@ fun MetaChip(text: String, modifier: Modifier = Modifier, onAccent: Boolean = fa
     val c = SDeckTheme.colors
     Text(
         text = text,
-        style = SDeckType.metaMono.copy(color = if (onAccent) c.onAccentSolid else c.textSecondary),
+        style = SDeckType.metaMono.copy(color = if (onAccent) c.onAccentPrimary else c.textSecondary),
         maxLines = 1,
         modifier = modifier
             .clip(CircleShape)
-            .background(if (onAccent) c.onAccentSolid.copy(alpha = 0.16f) else c.glassFillRaised)
+            .background(if (onAccent) c.onAccentPrimary.copy(alpha = 0.16f) else c.surfaceElevated)
             .padding(horizontal = SDeckSpace.s8, vertical = SDeckSpace.s4),
     )
 }

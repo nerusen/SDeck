@@ -271,7 +271,7 @@ private fun GlassEditHeader(title: String, onBack: () -> Unit, canGoBack: Boolea
     Row(
         Modifier
             .fillMaxWidth()
-            .background(c.glassFill)
+            .background(c.surface)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
             .padding(horizontal = SDeckSpace.s8, vertical = SDeckSpace.s8),
         verticalAlignment = Alignment.CenterVertically,

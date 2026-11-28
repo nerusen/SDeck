@@ -1,6 +1,7 @@
 package com.rdp.sync.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -276,7 +277,7 @@ private fun GlassHeader(
     Column(
         Modifier
             .fillMaxWidth()
-            .background(c.glassFill)
+            .background(c.surface)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
             .height(HeaderHeight)
             .padding(horizontal = SDeckSpace.s16, vertical = SDeckSpace.s12),
@@ -343,7 +344,7 @@ private fun EmptyState(onAddDevice: () -> Unit) {
                 Icons.Default.Computer,
                 contentDescription = null,
                 modifier = Modifier.size(48.dp),
-                tint = c.accent
+                tint = c.accentPrimary
             )
             Text(
                 stringResource(R.string.empty_title),
@@ -408,10 +409,10 @@ private fun OldDeviceCard(
         Column(Modifier.padding(SDeckSpace.s16), verticalArrangement = Arrangement.spacedBy(SDeckSpace.s12)) {
             Row(horizontalArrangement = Arrangement.spacedBy(SDeckSpace.s12), verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(40.dp).clip(SDeckShape.control).background(c.glassFillRaised),
+                    Modifier.size(40.dp).clip(SDeckShape.control).background(c.surfaceRaised),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Default.Computer, null, tint = c.accent)
+                    Icon(Icons.Default.Computer, null, tint = c.accentPrimary)
                 }
                 Text(
                     device.name,

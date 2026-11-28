@@ -37,9 +37,9 @@ fun SDeckButton(
     val c = SDeckTheme.colors
     val interaction = remember { MutableInteractionSource() }
     val (fill, textColor) = when (variant) {
-        SDeckButtonVariant.Default -> c.accentSolid to c.onAccentSolid
-        SDeckButtonVariant.OnAccent -> c.onAccentSolid to c.accentSolid
-        SDeckButtonVariant.Danger -> c.glassFillRaised to c.danger
+        SDeckButtonVariant.Default -> c.accentPrimary to c.onAccentPrimary
+        SDeckButtonVariant.OnAccent -> c.onAccentPrimary to c.accentPrimary
+        SDeckButtonVariant.Danger -> c.surfaceElevated to c.danger
     }
     val borderBrush = if (variant == SDeckButtonVariant.Danger) c.danger else null
     Box(
@@ -52,7 +52,10 @@ fun SDeckButton(
                 if (borderBrush != null) Modifier.border(SDeckShape.hairline, borderBrush, SDeckShape.control)
                 else Modifier
             )
-            .layerClickable(onClick = onClick, interactionSource = interaction)
+            .then(
+                if (enabled) Modifier.layerClickable(onClick = onClick, interactionSource = interaction)
+                else Modifier
+            )
             .padding(contentPadding),
         contentAlignment = Alignment.Center,
     ) {

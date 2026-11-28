@@ -140,7 +140,7 @@ fun DeviceDetailScreen(
                             Modifier
                                 .size(44.dp)
                                 .clip(SDeckShape.control)
-                                .background(c.glassFillRaised)
+                                .background(c.surfaceElevated)
                                 .align(Alignment.CenterHorizontally),
                             contentAlignment = Alignment.Center
                         ) {
@@ -296,7 +296,7 @@ private fun DetailHeader(title: String, onBack: () -> Unit, onEdit: () -> Unit) 
     Row(
         Modifier
             .fillMaxWidth()
-            .background(c.glassFill)
+            .background(c.surface)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
             .padding(horizontal = SDeckSpace.s8, vertical = SDeckSpace.s8),
         verticalAlignment = Alignment.CenterVertically,

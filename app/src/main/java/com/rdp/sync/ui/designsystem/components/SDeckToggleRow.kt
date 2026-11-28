@@ -61,7 +61,7 @@ fun SDeckToggleRow(
     ) {
         Text(
             text = label,
-            style = SDeckType.body.copy(color = if (enabled) c.textPrimary else c.textDisabled),
+            style = SDeckType.body.copy(color = if (enabled) c.textPrimary else c.textTertiary),
             modifier = Modifier.weight(1f).padding(end = SDeckSpace.s16)
         )
         
@@ -85,7 +85,7 @@ private fun CustomSwitch(checked: Boolean, enabled: Boolean) {
         Modifier
             .size(width = 48.dp, height = 28.dp)
             .drawBehind {
-                val trackColor = if (checked) c.accent else c.glassFillRaised
+                val trackColor = if (checked) c.accentPrimary else c.surfaceElevated
                 val trackAlpha = if (enabled) 1f else 0.5f
                 drawRoundRect(
                     color = trackColor.copy(alpha = trackAlpha),
@@ -95,7 +95,7 @@ private fun CustomSwitch(checked: Boolean, enabled: Boolean) {
                 
                 if (!checked && enabled) {
                     drawRoundRect(
-                        color = c.controlBorder,
+                        color = c.border,
                         cornerRadius = CornerRadius(size.height / 2f),
                         size = size,
                         style = Stroke(width = 1.dp.toPx())
@@ -110,7 +110,7 @@ private fun CustomSwitch(checked: Boolean, enabled: Boolean) {
                 )
                 
                 drawCircle(
-                    color = if (enabled) c.onAccentSolid else c.onAccentSolid.copy(alpha = 0.5f),
+                    color = if (enabled) c.onAccentPrimary else c.onAccentPrimary.copy(alpha = 0.5f),
                     radius = thumbRadius,
                     center = Offset(thumbX, size.height / 2f)
                 )

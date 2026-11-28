@@ -37,7 +37,7 @@ fun StatusBadge(
     val c = SDeckTheme.colors
     val hasText = text != null
     val fill = when (state) {
-        StatusBadgeState.Idle -> c.glassFillRaised
+        StatusBadgeState.Idle -> c.surfaceElevated
         StatusBadgeState.Active -> c.success
         StatusBadgeState.Error -> c.danger
     }
