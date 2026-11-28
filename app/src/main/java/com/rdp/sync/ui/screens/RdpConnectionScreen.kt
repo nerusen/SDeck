@@ -17,6 +17,13 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.rdp.sync.ui.components.ProductNotice
 import com.rdp.sync.ui.components.SectionHeading
+import com.rdp.sync.ui.designsystem.components.SDeckButton
+import com.rdp.sync.ui.designsystem.components.SDeckButtonVariant
+import com.rdp.sync.ui.designsystem.components.SDeckDialog
+import com.rdp.sync.ui.designsystem.components.SDeckTextField
+import com.rdp.sync.ui.designsystem.theme.SDeckTheme
+import com.rdp.sync.ui.designsystem.tokens.SDeckSpace
+import com.rdp.sync.ui.designsystem.tokens.SDeckType
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.WarningAmber
 import android.content.Context
