@@ -121,13 +121,13 @@ fun DeviceDetailScreen(
 
             Column(
                 Modifier
-                    .fillMaxSize()
+                    .weight(1f)
                     .verticalScroll(rememberScrollState())
                     .padding(
                         start = safe.calculateStartPadding(dir) + SDeckSpace.s16,
                         top = safe.calculateTopPadding() + 72.dp,
                         end = safe.calculateEndPadding(dir) + SDeckSpace.s16,
-                        bottom = safe.calculateBottomPadding() + 96.dp,
+                        bottom = safe.calculateBottomPadding() + 16.dp,
                     ),
                 verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16)
             ) {
@@ -249,7 +249,6 @@ fun DeviceDetailScreen(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
                     .background(c.canvas)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
                     .padding(SDeckSpace.s16)

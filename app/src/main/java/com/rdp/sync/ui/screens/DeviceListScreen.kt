@@ -144,7 +144,7 @@ fun DeviceListScreen(
                             end = safe.calculateEndPadding(dir) + SDeckSpace.s16,
                             bottom = safe.calculateBottomPadding() + 72.dp + SDeckSpace.s32,
                         ),
-                        verticalArrangement = Arrangement.spacedBy(SDeckSpace.s14),
+                        verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16),
                     ) {
                         if (showHero) {
                             item(key = "hero") {
