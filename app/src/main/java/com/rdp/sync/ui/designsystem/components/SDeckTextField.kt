@@ -62,6 +62,7 @@ fun SDeckTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     visualTransformation: VisualTransformation = VisualTransformation.None,
+    leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     onBlur: (() -> Unit)? = null,
 ) {
@@ -90,7 +91,7 @@ fun SDeckTextField(
             onValueChange = onValueChange,
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = 48.dp)
+                .defaultMinSize(minHeight = 52.dp)
                 .onFocusChanged { state ->
                     if (!state.isFocused && onBlur != null) onBlur()
                 }
@@ -127,6 +128,10 @@ fun SDeckTextField(
                     Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (leading != null) {
+                        leading()
+                        Spacer(Modifier.width(8.dp))
+                    }
                     Box(Modifier.weight(1f)) {
                         if (value.isEmpty() && placeholder != null) {
                             Text(

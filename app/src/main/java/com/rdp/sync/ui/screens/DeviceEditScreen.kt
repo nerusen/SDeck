@@ -104,7 +104,7 @@ fun DeviceEditScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(
                         start = safe.calculateStartPadding(dir) + SDeckSpace.s16,
-                        top = safe.calculateTopPadding() + 72.dp,
+                        top = safe.calculateTopPadding() + SDeckSpace.s12,
                         end = safe.calculateEndPadding(dir) + SDeckSpace.s16,
                         bottom = safe.calculateBottomPadding() + SDeckSpace.s16,
                     ),
@@ -137,26 +137,32 @@ fun DeviceEditScreen(
                             enabled = !isSaving,
                             errorText = if (attemptedSave && name.isBlank()) stringResource(R.string.validation_required) else null
                         )
-                        SDeckTextField(
-                            value = host,
-                            onValueChange = { host = it },
-                            label = stringResource(R.string.host),
-                            mono = true,
-                            singleLine = true,
-                            enabled = !isSaving,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                            errorText = if (attemptedSave && host.isBlank()) stringResource(R.string.validation_required) else null
-                        )
-                        SDeckTextField(
-                            value = portText,
-                            onValueChange = { portText = it },
-                            label = stringResource(R.string.port),
-                            mono = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            enabled = !isSaving,
-                            errorText = if (attemptedSave && !validPort) stringResource(R.string.validation_port) else null
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(SDeckSpace.s8)
+                        ) {
+                            SDeckTextField(
+                                value = host,
+                                onValueChange = { host = it },
+                                label = stringResource(R.string.host),
+                                mono = true,
+                                singleLine = true,
+                                enabled = !isSaving,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                                errorText = if (attemptedSave && host.isBlank()) stringResource(R.string.validation_required) else null,
+                                modifier = Modifier.weight(0.7f)
+                            )
+                            SDeckTextField(
+                                value = portText,
+                                onValueChange = { portText = it },
+                                label = stringResource(R.string.port),
+                                mono = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                enabled = !isSaving,
+                                errorText = if (attemptedSave && !validPort) stringResource(R.string.validation_port) else null,
+                                modifier = Modifier.weight(0.3f)
+                            )
+                        }
                     }
                 }
 

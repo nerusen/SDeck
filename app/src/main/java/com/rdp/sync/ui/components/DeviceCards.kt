@@ -215,7 +215,7 @@ fun DevicePreviewCard(
             Row(
                 Modifier
                     .height(40.dp)
-                    .clip(CircleShape)
+                    .clip(SDeckShape.fab)
                     .background(c.accentPrimary)
                     .clickable(role = Role.Button, onClick = onConnect)
                     .padding(horizontal = 16.dp),

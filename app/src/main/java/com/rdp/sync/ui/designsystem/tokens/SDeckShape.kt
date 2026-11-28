@@ -5,12 +5,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 
 object SDeckShape {
-    val controlRadius = 12.dp
+    val controlRadius = 8.dp
     val control = RoundedCornerShape(controlRadius)
-    val card = RoundedCornerShape(16.dp)
-    val panel = RoundedCornerShape(20.dp)
+    val card = RoundedCornerShape(12.dp)
+    val panel = RoundedCornerShape(16.dp)
     val sheet = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     val pill = CircleShape
+    val fab = RoundedCornerShape(10.dp)
     val hairline = 1.dp
     val focus = 1.5.dp
 }

@@ -326,6 +326,23 @@ private fun GlassHeader(
                 label = "",
                 placeholder = stringResource(R.string.device_list_search_hint),
                 singleLine = true,
+                leading = {
+                    Icon(
+                        Icons.Default.Search,
+                        contentDescription = null,
+                        tint = c.textTertiary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                },
+                trailing = if (searchQuery.isNotEmpty()) {
+                    {
+                        SDeckIconButton(
+                            icon = rememberVectorPainter(Icons.Default.Close),
+                            contentDescription = stringResource(R.string.clear),
+                            onClick = { onSearchChange("") }
+                        )
+                    }
+                } else null
             )
         }
     }
@@ -371,7 +388,7 @@ private fun AddDeviceFab(onClick: () -> Unit, modifier: Modifier = Modifier) {
     Row(
         modifier
             .height(48.dp)
-            .clip(androidx.compose.foundation.shape.CircleShape)
+            .clip(SDeckShape.fab)
             .background(c.accentPrimary)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp),
