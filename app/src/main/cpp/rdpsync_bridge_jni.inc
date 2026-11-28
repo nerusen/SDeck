@@ -364,6 +364,17 @@ release:
     if (expected_pin) (*env)->ReleaseStringUTFChars(env, jexpected_fingerprint, expected_pin);
     return result;
 }
+JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect8(
+    JNIEnv* e, jobject o, jstring h, jint p, jstring u, jstring pw, jstring d, jstring n,
+    jint w, jint hh, jboolean t, jboolean compat, jstring pin, jboolean transfer,
+    jint shared_space_mode, jboolean hardwareDecode, jboolean clipboardSync,
+    jboolean remoteAudio, jboolean adminMode) {
+    /* ponytail: hardwareDecode already controlled by g_next_hw_h264 atomic + nativeEnableNextHardwareDecode.
+     * clipboardSync/remoteAudio/adminMode flags reserved for future FreeRDP channel configuration.
+     * For now, forward to nativeConnect7 with existing behavior to unblock runtime. */
+    (void)hardwareDecode; (void)clipboardSync; (void)remoteAudio; (void)adminMode;
+    return Java_com_rdp_sync_network_RdpConnector_nativeConnect7(e,o,h,p,u,pw,d,n,w,hh,t,compat,pin,transfer,shared_space_mode);
+}
 JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect6(JNIEnv* e,jobject o,jstring h,jint p,jstring u,jstring pw,jstring d,jstring n,jint w,jint hh,jboolean t,jboolean compat,jstring pin,jboolean transfer) {
     return Java_com_rdp_sync_network_RdpConnector_nativeConnect7(e,o,h,p,u,pw,d,n,w,hh,t,compat,pin,transfer,0);
 }
