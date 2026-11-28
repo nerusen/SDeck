@@ -38,7 +38,7 @@ fun GlassSurface(
             .pressFeedback(interaction, enabled = interactive)
             .clip(shape)
             .background(fill)
-            .androidx.compose.ui.draw.drawBehind {
+            .drawBehind {
                 drawRect(
                     Brush.verticalGradient(
                         listOf(c.highlight, Color.Transparent),

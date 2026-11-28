@@ -63,7 +63,7 @@ private fun Modifier.driftingGlow(blobs: List<GlowBlob>): Modifier {
             label = "blob",
         )
     }
-    return androidx.compose.ui.draw.drawBehind { drawGlow(blobs) { i -> phases[i].value } }
+    return drawBehind { drawGlow(blobs) { i -> phases[i].value } }
 }
 
 @Composable
@@ -76,7 +76,7 @@ fun AmbientBackdrop(modifier: Modifier = Modifier, content: @Composable BoxScope
             )
             AmbientMode.Static -> Spacer(
                 Modifier.matchParentSize().graphicsLayer {}
-                    .androidx.compose.ui.draw.drawBehind { drawGlow(c.glow) { 0f } }
+                    .drawBehind { drawGlow(c.glow) { 0f } }
             )
             AmbientMode.Off -> Unit
         }
