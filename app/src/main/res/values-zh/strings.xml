@@ -226,4 +226,22 @@
     <string name="phone_storage_share_desc">开启并授予 Android 文件访问权限后，电脑 Android 上的 RdpSync 里可直接读写手机真实的 Download、DCIM、Documents 等目录</string>
     <string name="phone_storage_grant_action">授予文件访问权限</string>
     <string name="phone_storage_permission_needed">请先在系统设置中授予文件访问权限，返回后再次点击即可挂载手机真实存储。</string>
+    <string name="device_hero_quick">快速连接</string>
+    <string name="device_hero_recent">最近使用</string>
+    <string name="device_list_all_devices">所有设备</string>
+    <string name="device_open_details">查看详情</string>
+    <string name="device_list_search">搜索连接</string>
+    <string name="device_list_search_hint">名称或主机</string>
+    <string name="device_chip_nla">NLA</string>
+    <string name="device_chip_admin">管理员</string>
+    <string name="action_connect">连接</string>
+    <string name="display_section">显示</string>
+    <string name="session_options_title">会话选项</string>
+    <string name="session_options_unavailable">高级选项即将推出</string>
+    <string name="session_option_audio">远程音频</string>
+    <string name="session_option_audio_desc">播放远程桌面的声音</string>
+    <string name="session_option_clipboard">剪贴板同步</string>
+    <string name="session_option_clipboard_desc">在设备和桌面间共享剪贴板</string>
+    <string name="session_option_admin">管理员模式</string>
+    <string name="session_option_admin_desc">以管理员身份连接</string>
 </resources>

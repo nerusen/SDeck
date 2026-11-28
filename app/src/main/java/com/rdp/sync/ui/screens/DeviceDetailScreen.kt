@@ -27,8 +27,13 @@ import com.rdp.sync.data.Device
 import com.rdp.sync.network.SharedDriveMode
 import com.rdp.sync.storage.PhoneStorageAccess
 import com.rdp.sync.ui.components.*
+import com.rdp.sync.ui.designsystem.components.*
+import com.rdp.sync.ui.designsystem.glass.AmbientBackdrop
+import com.rdp.sync.ui.designsystem.glass.GlassSurface
+import com.rdp.sync.ui.designsystem.theme.SDeckTheme
+import com.rdp.sync.ui.designsystem.tokens.SDeckSpace
+import com.rdp.sync.ui.designsystem.tokens.SDeckType
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DeviceDetailScreen(
     device: Device,
@@ -99,145 +104,189 @@ fun DeviceDetailScreen(
 
     val activeMountReady = shareEnabled && hasFileAccess
 
-    Scaffold(topBar = {
-        TopAppBar(
-            title = { Text(stringResource(R.string.connection_title)) },
-            navigationIcon = {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
-                }
-            },
-            actions = {
-                IconButton(onClick = onEdit) {
-                    Icon(Icons.Default.Edit, stringResource(R.string.edit))
-                }
-            }
-        )
-    }) { insets ->
-        Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.TopCenter) {
+    AmbientBackdrop {
+        val safe = WindowInsets.safeDrawing.asPaddingValues()
+        val dir = LocalLayoutDirection.current
+        val c = SDeckTheme.colors
+
+        Column(Modifier.fillMaxSize()) {
+            DetailHeader(
+                title = stringResource(R.string.connection_title),
+                onBack = onBack,
+                onEdit = onEdit
+            )
+
             Column(
                 Modifier
-                    .widthIn(max = 560.dp)
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp)
+                    .padding(
+                        start = safe.calculateStartPadding(dir) + SDeckSpace.s16,
+                        top = safe.calculateTopPadding() + 72.dp,
+                        end = safe.calculateEndPadding(dir) + SDeckSpace.s16,
+                        bottom = safe.calculateBottomPadding() + 96.dp,
+                    ),
+                verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16)
             ) {
-                ProductIcon(Icons.Default.Computer)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(device.name, style = MaterialTheme.typography.headlineMedium)
-                    Text(
-                        "${device.host}:${device.port}",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (device.credentialUnavailable) {
-                    ProductNotice(
-                        stringResource(
-                            if (device.passwordFormat == 2) R.string.credential_missing_help
-                            else R.string.credential_locked_help
-                        ),
-                        error = true
-                    )
-                }
-                Button(
-                    onClick = if (device.credentialUnavailable) onEdit else onConnect,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                ) {
-                    Icon(if (device.credentialUnavailable) Icons.Default.Edit else Icons.Default.PlayArrow, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(if (device.credentialUnavailable) R.string.edit_device else R.string.connect))
-                }
-                if (!device.credentialUnavailable) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                        shape = MaterialTheme.shapes.large
+                GlassSurface {
+                    Column(
+                        Modifier.padding(SDeckSpace.s16),
+                        verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16)
                     ) {
-                        Column(
-                            Modifier.fillMaxWidth().padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        DeviceOsBadge(DeviceOsKind.Unknown, onAccent = false, modifier = Modifier.align(Alignment.CenterHorizontally))
+                        
+                        Text(
+                            device.name,
+                            style = SDeckType.title.copy(color = c.textPrimary),
+                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                        )
+
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.Bottom
                         ) {
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 52.dp)
-                                    .toggleable(
-                                        value = activeMountReady,
-                                        role = Role.Switch,
-                                        onValueChange = ::togglePhoneStorage
-                                    ),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.FolderShared,
-                                    contentDescription = null,
-                                    tint = if (activeMountReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(
-                                        stringResource(R.string.phone_storage_share_title),
-                                        style = MaterialTheme.typography.titleSmall
-                                    )
-                                    Text(
-                                        stringResource(
-                                            if (activeMountReady) R.string.phone_storage_share_ready
-                                            else R.string.phone_storage_share_desc
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Switch(checked = activeMountReady, onCheckedChange = null)
-                            }
+                            MetricText(device.host, null, large = false)
+                            Text(
+                                ":${device.port}",
+                                style = SDeckType.metricSmall.copy(color = c.textSecondary)
+                            )
+                        }
+                    }
+                }
+
+                if (device.credentialUnavailable) {
+                    GlassSurface {
+                        Row(
+                            Modifier.padding(SDeckSpace.s16),
+                            horizontalArrangement = Arrangement.spacedBy(SDeckSpace.s12),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Default.Warning,
+                                contentDescription = null,
+                                tint = c.danger
+                            )
+                            Text(
+                                stringResource(
+                                    if (device.passwordFormat == 2) R.string.credential_missing_help
+                                    else R.string.credential_locked_help
+                                ),
+                                style = SDeckType.secondary.copy(color = c.textSecondary)
+                            )
+                        }
+                    }
+                }
+
+                if (!device.credentialUnavailable) {
+                    GlassSurface(raised = true) {
+                        Column(
+                            Modifier.padding(SDeckSpace.s16),
+                            verticalArrangement = Arrangement.spacedBy(SDeckSpace.s12)
+                        ) {
+                            SDeckToggleRow(
+                                label = stringResource(R.string.phone_storage_share_title),
+                                description = stringResource(
+                                    if (activeMountReady) R.string.phone_storage_share_ready
+                                    else R.string.phone_storage_share_desc
+                                ),
+                                checked = activeMountReady,
+                                onCheckedChange = ::togglePhoneStorage,
+                                icon = Icons.Default.FolderShared
+                            )
                             if (!hasFileAccess && shareEnabled) {
-                                OutlinedButton(
+                                SDeckButton(
+                                    text = stringResource(R.string.phone_storage_grant_action),
                                     onClick = { togglePhoneStorage(true) },
-                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                ) {
-                                    Icon(Icons.Default.Security, contentDescription = null)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(stringResource(R.string.phone_storage_grant_action))
-                                }
+                                    variant = SDeckButtonVariant.Secondary,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
                         }
                     }
                 }
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
-                    shape = MaterialTheme.shapes.large
-                ) {
+
+                GlassSurface {
                     Column(
-                        Modifier.fillMaxWidth().padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                        Modifier.padding(SDeckSpace.s16),
+                        verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16)
                     ) {
-                        SectionHeading(stringResource(R.string.connection_info))
-                        InfoRow(stringResource(R.string.username), device.username.ifEmpty { stringResource(R.string.not_set) })
-                        InfoRow(stringResource(R.string.domain), device.domain.ifEmpty { stringResource(R.string.not_set) })
-                        if (device.rdpServerName.isNotEmpty()) InfoRow(stringResource(R.string.server_name), device.rdpServerName)
-                        InfoRow(stringResource(R.string.resolution), "${device.width} × ${device.height}")
+                        SectionHeader(stringResource(R.string.connection_info))
+                        DetailRow(stringResource(R.string.username), device.username.ifEmpty { stringResource(R.string.not_set) })
+                        DetailRow(stringResource(R.string.domain), device.domain.ifEmpty { stringResource(R.string.not_set) })
+                        if (device.rdpServerName.isNotEmpty()) {
+                            DetailRow(stringResource(R.string.server_name), device.rdpServerName)
+                        }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            Text(
+                                stringResource(R.string.resolution),
+                                style = SDeckType.secondary.copy(color = c.textSecondary)
+                            )
+                            MetricText("${device.width}×${device.height}", null, large = false)
+                        }
                     }
                 }
-                ProductNotice(stringResource(R.string.connection_security))
-                TextButton(
-                    onClick = { confirmDelete = true },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Icon(Icons.Default.DeleteOutline, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.delete_confirm))
+
+                GlassSurface {
+                    Row(
+                        Modifier.padding(SDeckSpace.s16),
+                        horizontalArrangement = Arrangement.spacedBy(SDeckSpace.s12),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.Security,
+                            contentDescription = null,
+                            tint = c.accent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            stringResource(R.string.connection_security),
+                            style = SDeckType.secondary.copy(color = c.textSecondary)
+                        )
+                    }
                 }
+
+                SDeckButton(
+                    text = stringResource(R.string.delete_confirm),
+                    onClick = { confirmDelete = true },
+                    variant = SDeckButtonVariant.Danger,
+                    icon = Icons.Default.DeleteOutline,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                    .padding(SDeckSpace.s16)
+            ) {
+                SDeckButton(
+                    text = stringResource(if (device.credentialUnavailable) R.string.edit_device else R.string.connect),
+                    onClick = if (device.credentialUnavailable) onEdit else onConnect,
+                    variant = SDeckButtonVariant.Primary,
+                    icon = if (device.credentialUnavailable) Icons.Default.Edit else Icons.Default.PlayArrow,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }
+
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             icon = { Icon(Icons.Default.DeleteOutline, null) },
             title = { Text(stringResource(R.string.delete_title)) },
-            text = { Text(stringResource(R.string.delete_body, device.name), modifier = Modifier.verticalScroll(rememberScrollState())) },
+            text = {
+                Text(
+                    stringResource(R.string.delete_body, device.name),
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = { confirmDelete = false; onDelete() },
@@ -255,10 +304,73 @@ fun DeviceDetailScreen(
 }
 
 @Composable
-fun InfoRow(label: String, value: String) {
-    // Stacked values remain legible for long hostnames and 200% text; no truncation of identifiers.
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.bodyLarge)
+private fun DetailHeader(title: String, onBack: () -> Unit, onEdit: () -> Unit) {
+    val c = SDeckTheme.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(c.glassFill)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .padding(horizontal = SDeckSpace.s8, vertical = SDeckSpace.s8),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(SDeckSpace.s8),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SDeckIconButton(
+                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = stringResource(R.string.back),
+                onClick = onBack
+            )
+            Text(
+                title,
+                style = SDeckType.heading.copy(color = c.textPrimary)
+            )
+        }
+        SDeckIconButton(
+            icon = Icons.Default.Edit,
+            contentDescription = stringResource(R.string.edit),
+            onClick = onEdit
+        )
     }
+}
+
+@Composable
+private fun DetailRow(label: String, value: String) {
+    val c = SDeckTheme.colors
+    Column(
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(SDeckSpace.s4)
+    ) {
+        Text(
+            label,
+            style = SDeckType.secondary.copy(color = c.textSecondary)
+        )
+        Text(
+            value,
+            style = SDeckType.body.copy(color = c.textPrimary)
+        )
+    }
+}
+
+@Composable
+fun MetricText(value: String, unit: String?, modifier: Modifier = Modifier, large: Boolean = true) {
+    val c = SDeckTheme.colors
+    val main = if (large) SDeckType.metricLarge else SDeckType.metricMedium
+    Text(
+        text = androidx.compose.ui.text.buildAnnotatedString {
+            append(value)
+            if (unit != null) {
+                withStyle(androidx.compose.ui.text.SpanStyle(fontSize = main.fontSize * 0.5f, color = c.textSecondary)) {
+                    append(" ")
+                    append(unit)
+                }
+            }
+        },
+        style = main.copy(color = c.textPrimary),
+        maxLines = 1,
+        modifier = modifier,
+    )
 }

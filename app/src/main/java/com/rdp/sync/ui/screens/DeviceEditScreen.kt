@@ -13,91 +13,313 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.dp
 import com.rdp.sync.R
 import com.rdp.sync.data.Device
 import com.rdp.sync.ui.components.*
+import com.rdp.sync.ui.designsystem.components.*
+import com.rdp.sync.ui.designsystem.glass.AmbientBackdrop
+import com.rdp.sync.ui.designsystem.glass.GlassSurface
+import com.rdp.sync.ui.designsystem.theme.SDeckTheme
+import com.rdp.sync.ui.designsystem.tokens.SDeckSpace
+import com.rdp.sync.ui.designsystem.tokens.SDeckType
 
-@OptIn(ExperimentalMaterial3Api::class)
+private val ResolutionOptions = listOf(
+    "1920×1080" to (1920 to 1080),
+    "1280×720" to (1280 to 720),
+    "1024×768" to (1024 to 768),
+)
+
 @Composable
-fun DeviceEditScreen(device: Device?, onSave: (Device) -> Unit, onCancel: () -> Unit,
-    errorMessage: String? = null, isSaving: Boolean = false) {
+fun DeviceEditScreen(
+    device: Device?,
+    onSave: (Device) -> Unit,
+    onCancel: () -> Unit,
+    errorMessage: String? = null,
+    isSaving: Boolean = false
+) {
     val context = LocalContext.current
     var name by rememberSaveable(device?.id) { mutableStateOf(device?.name.orEmpty()) }
     var host by rememberSaveable(device?.id) { mutableStateOf(device?.host.orEmpty()) }
     var portText by rememberSaveable(device?.id) { mutableStateOf((device?.port ?: 3389).toString()) }
     var username by rememberSaveable(device?.id) { mutableStateOf(device?.username.orEmpty()) }
-    // Never put plaintext credentials in saved instance state.
     var password by remember(device?.id) { mutableStateOf(device?.password.orEmpty()) }
     var domain by rememberSaveable(device?.id) { mutableStateOf(device?.domain.orEmpty()) }
     var rdpServerName by rememberSaveable(device?.id) { mutableStateOf(device?.rdpServerName.orEmpty()) }
     var showPassword by remember { mutableStateOf(false) }
     var attemptedSave by remember { mutableStateOf(false) }
+
+    val currentRes = "${device?.width ?: 1920}×${device?.height ?: 1080}"
+    val selectedIndex = ResolutionOptions.indexOfFirst { it.first == currentRes }.coerceAtLeast(0)
+    var resolutionIndex by remember { mutableIntStateOf(selectedIndex) }
+
     val port = portText.toIntOrNull()
     val validPort = port != null && port in 1..65535
     val validRequired = name.isNotBlank() && host.isNotBlank()
     val canSave = !isSaving && (device?.credentialUnavailable != true || password.isNotEmpty())
+
     fun save() {
         attemptedSave = true
         if (!canSave || !validPort || !validRequired) return
-        onSave(Device(id = device?.id ?: 0, name = name, host = host, port = requireNotNull(port),
-            username = username, password = password, domain = domain, rdpServerName = rdpServerName,
-            width = device?.width ?: 1280, height = device?.height ?: 720))
+        val (w, h) = ResolutionOptions[resolutionIndex].second
+        onSave(
+            Device(
+                id = device?.id ?: 0,
+                name = name,
+                host = host,
+                port = requireNotNull(port),
+                username = username,
+                password = password,
+                domain = domain,
+                rdpServerName = rdpServerName,
+                width = w,
+                height = h
+            )
+        )
     }
-    BackHandler(enabled = isSaving) { /* Keep the atomic credential write owned by this route. */ }
-    Scaffold(topBar = {
-        TopAppBar(title = { Text(stringResource(if (device == null) R.string.add_device else R.string.edit_device)) },
-            navigationIcon = { IconButton(onClick = onCancel, enabled = !isSaving) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) } })
-    }) { insets ->
-        Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.widthIn(max = 560.dp).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                if (!errorMessage.isNullOrBlank()) ProductNotice(UiMessages.text(context, errorMessage), error = true)
-                if (device?.credentialUnavailable == true) ProductNotice(stringResource(
-                    if (device.passwordFormat == 2) R.string.credential_missing_help else R.string.credential_locked_help), error = true)
-                SectionHeading(stringResource(R.string.connection_info), stringResource(R.string.connection_section_help))
-                OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.connection_name)) },
-                    leadingIcon = { Icon(Icons.Default.Computer, null) }, singleLine = true, enabled = !isSaving,
-                    isError = attemptedSave && name.isBlank(), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(host, { host = it }, label = { Text(stringResource(R.string.host)) },
-                    singleLine = true, enabled = !isSaving, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    isError = attemptedSave && host.isBlank(), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(portText, { portText = it }, label = { Text(stringResource(R.string.port)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, enabled = !isSaving,
-                    isError = attemptedSave && !validPort, modifier = Modifier.fillMaxWidth())
-                if (attemptedSave && !validRequired) ProductNotice(stringResource(R.string.validation_required), error = true)
-                if (attemptedSave && !validPort) ProductNotice(stringResource(R.string.validation_port), error = true)
-                Spacer(Modifier.height(4.dp))
-                SectionHeading(stringResource(R.string.credentials_section))
-                OutlinedTextField(username, { username = it }, label = { Text(stringResource(R.string.username)) },
-                    leadingIcon = { Icon(Icons.Default.Person, null) }, singleLine = true, enabled = !isSaving, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(password, { password = it }, label = { Text(stringResource(R.string.password)) },
-                    leadingIcon = { Icon(Icons.Default.Lock, null) }, singleLine = true, enabled = !isSaving,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = { IconButton(onClick = { showPassword = !showPassword }) {
-                        Icon(if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                            stringResource(if (showPassword) R.string.hide_password else R.string.show_password))
-                    } }, modifier = Modifier.fillMaxWidth())
-                Text(stringResource(R.string.credentials_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                SectionHeading(stringResource(R.string.advanced_section), stringResource(R.string.advanced_help))
-                OutlinedTextField(domain, { domain = it }, label = { Text(stringResource(R.string.domain)) }, singleLine = true,
-                    enabled = !isSaving, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(rdpServerName, { rdpServerName = it }, label = { Text(stringResource(R.string.server_name)) },
-                    placeholder = { Text(stringResource(R.string.server_name_hint)) }, supportingText = { Text(stringResource(R.string.server_name_help)) },
-                    singleLine = true, enabled = !isSaving, modifier = Modifier.fillMaxWidth())
-                Button(onClick = ::save, enabled = canSave, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                    if (isSaving) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    else Icon(Icons.Default.Check, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(if (isSaving) R.string.saving else R.string.save_connection))
+
+    BackHandler(enabled = isSaving) {}
+
+    AmbientBackdrop {
+        val safe = WindowInsets.safeDrawing.asPaddingValues()
+        val dir = LocalLayoutDirection.current
+
+        Column(Modifier.fillMaxSize()) {
+            GlassEditHeader(
+                title = stringResource(if (device == null) R.string.add_device else R.string.edit_device),
+                onBack = onCancel,
+                canGoBack = !isSaving
+            )
+
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(
+                        start = safe.calculateStartPadding(dir) + SDeckSpace.s16,
+                        top = safe.calculateTopPadding() + 72.dp,
+                        end = safe.calculateEndPadding(dir) + SDeckSpace.s16,
+                        bottom = safe.calculateBottomPadding() + SDeckSpace.s16,
+                    ),
+                verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16)
+            ) {
+                if (!errorMessage.isNullOrBlank()) {
+                    ProductNotice(UiMessages.text(context, errorMessage), error = true)
                 }
-                Spacer(Modifier.height(8.dp))
+                if (device?.credentialUnavailable == true) {
+                    ProductNotice(
+                        stringResource(
+                            if (device.passwordFormat == 2) R.string.credential_missing_help
+                            else R.string.credential_locked_help
+                        ),
+                        error = true
+                    )
+                }
+
+                GlassSurface {
+                    Column(
+                        Modifier.padding(SDeckSpace.s16),
+                        verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16)
+                    ) {
+                        SectionHeader(stringResource(R.string.connection_info))
+                        SDeckTextField(
+                            value = name,
+                            onValueChange = { name = it },
+                            label = stringResource(R.string.connection_name),
+                            singleLine = true,
+                            enabled = !isSaving,
+                            errorText = if (attemptedSave && name.isBlank()) stringResource(R.string.validation_required) else null
+                        )
+                        SDeckTextField(
+                            value = host,
+                            onValueChange = { host = it },
+                            label = stringResource(R.string.host),
+                            mono = true,
+                            singleLine = true,
+                            enabled = !isSaving,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                            errorText = if (attemptedSave && host.isBlank()) stringResource(R.string.validation_required) else null
+                        )
+                        SDeckTextField(
+                            value = portText,
+                            onValueChange = { portText = it },
+                            label = stringResource(R.string.port),
+                            mono = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            enabled = !isSaving,
+                            errorText = if (attemptedSave && !validPort) stringResource(R.string.validation_port) else null
+                        )
+                    }
+                }
+
+                GlassSurface {
+                    Column(
+                        Modifier.padding(SDeckSpace.s16),
+                        verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16)
+                    ) {
+                        SectionHeader(stringResource(R.string.credentials_section))
+                        SDeckTextField(
+                            value = username,
+                            onValueChange = { username = it },
+                            label = stringResource(R.string.username),
+                            mono = true,
+                            singleLine = true,
+                            enabled = !isSaving
+                        )
+                        SDeckTextField(
+                            value = password,
+                            onValueChange = { password = it },
+                            label = stringResource(R.string.password),
+                            singleLine = true,
+                            enabled = !isSaving,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailing = {
+                                SDeckIconButton(
+                                    icon = if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = stringResource(
+                                        if (showPassword) R.string.hide_password else R.string.show_password
+                                    ),
+                                    onClick = { showPassword = !showPassword }
+                                )
+                            }
+                        )
+                        Text(
+                            stringResource(R.string.credentials_help),
+                            style = SDeckType.secondary.copy(color = SDeckTheme.colors.textSecondary)
+                        )
+                    }
+                }
+
+                GlassSurface {
+                    Column(
+                        Modifier.padding(SDeckSpace.s16),
+                        verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16)
+                    ) {
+                        SectionHeader(stringResource(R.string.display_section))
+                        Text(
+                            stringResource(R.string.resolution),
+                            style = SDeckType.secondary.copy(color = SDeckTheme.colors.textSecondary)
+                        )
+                        SegmentedControl(
+                            options = ResolutionOptions.map { it.first },
+                            selectedIndex = resolutionIndex,
+                            onSelectionChange = { resolutionIndex = it },
+                            enabled = !isSaving
+                        )
+                    }
+                }
+
+                GlassSurface {
+                    Column(
+                        Modifier.padding(SDeckSpace.s16),
+                        verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16)
+                    ) {
+                        SectionHeader(stringResource(R.string.advanced_section))
+                        SDeckTextField(
+                            value = domain,
+                            onValueChange = { domain = it },
+                            label = stringResource(R.string.domain),
+                            mono = true,
+                            singleLine = true,
+                            enabled = !isSaving
+                        )
+                        SDeckTextField(
+                            value = rdpServerName,
+                            onValueChange = { rdpServerName = it },
+                            label = stringResource(R.string.server_name),
+                            placeholder = stringResource(R.string.server_name_hint),
+                            mono = true,
+                            singleLine = true,
+                            enabled = !isSaving
+                        )
+                        Text(
+                            stringResource(R.string.server_name_help),
+                            style = SDeckType.secondary.copy(color = SDeckTheme.colors.textSecondary)
+                        )
+                    }
+                }
+
+                SessionOptionsGroup()
+
+                SDeckButton(
+                    text = stringResource(if (isSaving) R.string.saving else R.string.save_connection),
+                    onClick = ::save,
+                    enabled = canSave,
+                    variant = SDeckButtonVariant.Primary,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(Modifier.height(SDeckSpace.s16))
             }
+        }
+    }
+}
+
+@Composable
+private fun GlassEditHeader(title: String, onBack: () -> Unit, canGoBack: Boolean) {
+    val c = SDeckTheme.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(c.glassFill)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .padding(horizontal = SDeckSpace.s8, vertical = SDeckSpace.s8),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(SDeckSpace.s8)
+    ) {
+        SDeckIconButton(
+            icon = Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = stringResource(R.string.back),
+            onClick = onBack,
+            enabled = canGoBack
+        )
+        Text(
+            title,
+            style = SDeckType.heading.copy(color = c.textPrimary),
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun SessionOptionsGroup() {
+    val c = SDeckTheme.colors
+    GlassSurface {
+        Column(
+            Modifier.padding(SDeckSpace.s16),
+            verticalArrangement = Arrangement.spacedBy(SDeckSpace.s12)
+        ) {
+            SectionHeader(stringResource(R.string.session_options_title))
+            Text(
+                stringResource(R.string.session_options_unavailable),
+                style = SDeckType.secondary.copy(color = c.textTertiary)
+            )
+            SDeckToggleRow(
+                label = stringResource(R.string.session_option_audio),
+                description = stringResource(R.string.session_option_audio_desc),
+                checked = false,
+                onCheckedChange = null,
+                enabled = false
+            )
+            SDeckToggleRow(
+                label = stringResource(R.string.session_option_clipboard),
+                description = stringResource(R.string.session_option_clipboard_desc),
+                checked = false,
+                onCheckedChange = null,
+                enabled = false
+            )
+            SDeckToggleRow(
+                label = stringResource(R.string.session_option_admin),
+                description = stringResource(R.string.session_option_admin_desc),
+                checked = false,
+                onCheckedChange = null,
+                enabled = false
+            )
         }
     }
 }

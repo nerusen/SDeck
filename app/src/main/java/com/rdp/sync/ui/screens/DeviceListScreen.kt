@@ -1,39 +1,57 @@
 package com.rdp.sync.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.rdp.sync.R
 import com.rdp.sync.data.Device
 import com.rdp.sync.manager.SyncDirection
 import com.rdp.sync.ui.components.*
+import com.rdp.sync.ui.designsystem.components.*
+import com.rdp.sync.ui.designsystem.glass.AmbientBackdrop
+import com.rdp.sync.ui.designsystem.glass.GlassSurface
+import com.rdp.sync.ui.designsystem.motion.MorphContainer
+import com.rdp.sync.ui.designsystem.theme.SDeckTheme
+import com.rdp.sync.ui.designsystem.tokens.SDeckShape
+import com.rdp.sync.ui.designsystem.tokens.SDeckSpace
+import com.rdp.sync.ui.designsystem.tokens.SDeckType
 import com.rdp.sync.viewmodel.UiState
 
-@OptIn(ExperimentalMaterial3Api::class)
+private fun Device.toCardUi() = DeviceCardUi(
+    id = id,
+    name = name,
+    hostPort = "$host:$port",
+    resolution = "$width×$height",
+    os = DeviceOsKind.Unknown,
+    nla = false,
+    admin = false,
+)
+
+private val HeaderHeight = 72.dp
+
 @Composable
 fun DeviceListScreen(
     uiState: UiState,
@@ -48,121 +66,408 @@ fun DeviceListScreen(
     onPinDeviceTop: (Long) -> Unit = {}
 ) {
     val context = LocalContext.current
-    val compact = LocalConfiguration.current.screenWidthDp <= 400
     val syncDescription = stringResource(R.string.sync)
     val syncingDescription = stringResource(R.string.sync_in_progress)
     var showSettings by remember { mutableStateOf(false) }
     var showSyncMenu by remember { mutableStateOf(false) }
     var pendingSync by remember { mutableStateOf<SyncDirection?>(null) }
     var reorderMode by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
     val snackbar = remember { SnackbarHostState() }
+
     LaunchedEffect(uiState.devices.size) {
         if (uiState.devices.size < 2) reorderMode = false
     }
     LaunchedEffect(uiState.error, uiState.message, showSettings) {
         val text = uiState.error ?: uiState.message
-        if (!text.isNullOrBlank() && !showSettings) { snackbar.showSnackbar(UiMessages.text(context, text)); onMessageShown() }
-    }
-    Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
-        TopAppBar(title = { Text(stringResource(R.string.app_name)) }, actions = {
-            if (uiState.devices.size >= 2) {
-                IconButton(onClick = { reorderMode = !reorderMode }) {
-                    Icon(
-                        if (reorderMode) Icons.Default.Check else Icons.Default.SwapVert,
-                        stringResource(if (reorderMode) R.string.reorder_done else R.string.reorder_devices)
-                    )
-                }
-            }
-            Box {
-                IconButton(enabled = uiState.webDavSettingsLoaded && !uiState.isSyncing, onClick = { showSyncMenu = true },
-                    modifier = Modifier.semantics { contentDescription = syncDescription; if (uiState.isSyncing) stateDescription = syncingDescription }) {
-                    if (uiState.isSyncing) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                    else Icon(Icons.Default.CloudSync, null)
-                }
-                DropdownMenu(showSyncMenu, onDismissRequest = { showSyncMenu = false }) {
-                    listOf(Triple(SyncDirection.MERGE, R.string.sync_merge, Icons.Default.CloudSync),
-                        Triple(SyncDirection.UPLOAD, R.string.sync_upload, Icons.Default.CloudUpload),
-                        Triple(SyncDirection.DOWNLOAD, R.string.sync_download, Icons.Default.CloudDownload)).forEach { (mode, label, icon) ->
-                        DropdownMenuItem(text = { Text(stringResource(label)) }, leadingIcon = { Icon(icon, null) },
-                            onClick = { showSyncMenu = false; pendingSync = mode })
-                    }
-                }
-            }
-            IconButton(enabled = uiState.webDavSettingsLoaded, onClick = { showSettings = true }) {
-                Icon(Icons.Default.Settings, stringResource(R.string.settings))
-            }
-        })
-    }, bottomBar = {
-        // Reserve the action's measured height rather than overlaying a profile's
-        // credential warning. Text scaling and navigation insets remain intact.
-        if (uiState.devices.isNotEmpty() && !reorderMode) Surface(color = MaterialTheme.colorScheme.surface) {
-            Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), contentAlignment = Alignment.Center) {
-                Row(Modifier.widthIn(max = 840.dp).fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    ExtendedFloatingActionButton(onClick = onAddDevice,
-                        modifier = if (compact) Modifier.fillMaxWidth() else Modifier,
-                        icon = { Icon(Icons.Default.Add, null) }, text = { Text(stringResource(R.string.add_device)) })
-                }
-            }
+        if (!text.isNullOrBlank() && !showSettings) {
+            snackbar.showSnackbar(UiMessages.text(context, text))
+            onMessageShown()
         }
-    }) { insets ->
-        Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.TopCenter) {
-            LazyColumn(Modifier.widthIn(max = 840.dp).fillMaxSize(), contentPadding = PaddingValues(if (compact) 16.dp else 24.dp),
-                verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp)) {
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(R.string.profiles_title), style = MaterialTheme.typography.headlineMedium)
-                        if (reorderMode) Text(stringResource(R.string.reorder_hint), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-                        else if (!compact) Text(stringResource(R.string.profiles_subtitle), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        else if (uiState.devices.isNotEmpty()) Text(stringResource(R.string.profiles_count, uiState.devices.size),
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+
+    val cardDevices = remember(uiState.devices) { uiState.devices.map { it.toCardUi() } }
+    val hero = remember(cardDevices) { cardDevices.firstOrNull() }
+    val showHero = hero != null && !reorderMode && searchQuery.isEmpty()
+    val filteredDevices = remember(uiState.devices, searchQuery) {
+        if (searchQuery.isEmpty()) uiState.devices
+        else uiState.devices.filter {
+            it.name.contains(searchQuery, ignoreCase = true) ||
+            it.host.contains(searchQuery, ignoreCase = true)
+        }
+    }
+    val rest = remember(filteredDevices, hero?.id, showHero) {
+        if (showHero) filteredDevices.filter { it.id != hero!!.id } else filteredDevices
+    }
+
+    Box {
+        AmbientBackdrop {
+            val safe = WindowInsets.safeDrawing.asPaddingValues()
+            val dir = LocalLayoutDirection.current
+
+            Column(Modifier.fillMaxSize()) {
+                GlassHeader(
+                    webDavLoaded = uiState.webDavSettingsLoaded,
+                    isSyncing = uiState.isSyncing,
+                    syncDescription = syncDescription,
+                    syncingDescription = syncingDescription,
+                    onSyncClick = { showSyncMenu = true },
+                    onSettingsClick = { showSettings = true },
+                    searchQuery = searchQuery,
+                    onSearchChange = { searchQuery = it },
+                    showReorder = uiState.devices.size >= 2,
+                    reorderMode = reorderMode,
+                    onToggleReorder = { reorderMode = !reorderMode },
+                )
+
+                if (uiState.isLoading) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
                     }
-                }
-                if (uiState.isLoading) item {
-                    Row(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                        Text(stringResource(R.string.loading_profiles))
-                    }
-                } else if (uiState.devices.isEmpty()) item {
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest), shape = MaterialTheme.shapes.large) {
-                        Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                            ProductIcon(Icons.Default.Computer)
-                            Text(stringResource(R.string.empty_title), style = MaterialTheme.typography.titleLarge)
-                            Text(stringResource(R.string.empty_body), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Button(onClick = onAddDevice, modifier = Modifier.heightIn(min = 56.dp).fillMaxWidth()) {
-                                Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.add_device))
-                            }
-                        }
+                } else if (uiState.devices.isEmpty()) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(safe)
+                            .padding(SDeckSpace.s24),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        EmptyState(onAddDevice)
                     }
                 } else {
-                    if (!compact) item { SectionHeading(stringResource(R.string.profiles_section), stringResource(R.string.profiles_count, uiState.devices.size)) }
-                    itemsIndexed(uiState.devices, key = { _, item -> item.id }) { index, device ->
-                        DeviceCard(
-                            device = device,
-                            compact = compact,
-                            reorderMode = reorderMode,
-                            canMoveUp = index > 0,
-                            canMoveDown = index < uiState.devices.lastIndex,
-                            onMoveUp = { onMoveDevice(device.id, -1) },
-                            onMoveDown = { onMoveDevice(device.id, 1) },
-                            onPinTop = { onPinDeviceTop(device.id) },
-                            onClick = { if (!reorderMode) onDeviceClick(device.id) }
+                    LazyColumn(
+                        contentPadding = PaddingValues(
+                            start = safe.calculateStartPadding(dir) + SDeckSpace.s16,
+                            top = safe.calculateTopPadding() + HeaderHeight,
+                            end = safe.calculateEndPadding(dir) + SDeckSpace.s16,
+                            bottom = safe.calculateBottomPadding() + 72.dp + SDeckSpace.s32,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16),
+                    ) {
+                        if (showHero) {
+                            item(key = "hero") {
+                                HeroDeviceCard(
+                                    device = hero!!,
+                                    label = stringResource(R.string.device_hero_quick),
+                                    onConnect = { onDeviceClick(hero.id) },
+                                    onOpenDetail = { onDeviceClick(hero.id) },
+                                    openLabel = stringResource(R.string.device_open_details),
+                                )
+                            }
+                        }
+                        if (showHero && rest.isNotEmpty()) {
+                            item(key = "all-header") {
+                                SectionHeader(stringResource(R.string.device_list_all_devices))
+                            }
+                        }
+                        items(rest, key = { it.id }) { device ->
+                            if (reorderMode) {
+                                val index = uiState.devices.indexOf(device)
+                                OldDeviceCard(
+                                    device = device,
+                                    compact = false,
+                                    reorderMode = true,
+                                    canMoveUp = index > 0,
+                                    canMoveDown = index < uiState.devices.lastIndex,
+                                    onMoveUp = { onMoveDevice(device.id, -1) },
+                                    onMoveDown = { onMoveDevice(device.id, 1) },
+                                    onPinTop = { onPinDeviceTop(device.id) },
+                                    onClick = {}
+                                )
+                            } else {
+                                DeviceGlassCard(
+                                    device = device.toCardUi(),
+                                    onOpenDetail = { onDeviceClick(device.id) },
+                                    openLabel = stringResource(R.string.device_open_details),
+                                    actions = {
+                                        SDeckIconButton(
+                                            icon = Icons.Default.Edit,
+                                            contentDescription = stringResource(R.string.edit),
+                                            onClick = { onDeviceClick(device.id) }
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                        item(key = "hint") {
+                            ProductNotice(stringResource(R.string.sync_hint))
+                        }
+                    }
+                }
+            }
+
+            if (uiState.devices.isNotEmpty() && !reorderMode) {
+                AddDeviceFab(
+                    onClick = onAddDevice,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.End))
+                        .padding(SDeckSpace.s16)
+                )
+            }
+
+            Box(Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 16.dp)) {
+                DropdownMenu(showSyncMenu, onDismissRequest = { showSyncMenu = false }) {
+                    listOf(
+                        Triple(SyncDirection.MERGE, R.string.sync_merge, Icons.Default.CloudSync),
+                        Triple(SyncDirection.UPLOAD, R.string.sync_upload, Icons.Default.CloudUpload),
+                        Triple(SyncDirection.DOWNLOAD, R.string.sync_download, Icons.Default.CloudDownload)
+                    ).forEach { (mode, label, icon) ->
+                        DropdownMenuItem(
+                            text = { Text(stringResource(label)) },
+                            leadingIcon = { Icon(icon, null) },
+                            onClick = { showSyncMenu = false; pendingSync = mode }
                         )
                     }
                 }
-                item { ProductNotice(stringResource(R.string.sync_hint)) }
             }
         }
+
+        SnackbarHost(
+            snackbar,
+            Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                .padding(SDeckSpace.s16)
+        )
     }
-    pendingSync?.let { direction -> SyncModeDialog(direction, { pendingSync = null }) { pendingSync = null; onSync(it) } }
-    if (showSettings) WebDavSettingsDialog(uiState.webDavUrl, uiState.webDavUsername, uiState.webDavPassword,
-        uiState.webDavCredentialUnavailable, uiState.error ?: uiState.message, uiState.error != null,
-        onDismiss = { showSettings = false }, onSave = { url, user, password -> onSaveWebDavSettings(url, user, password); showSettings = false }, onTest = onTestWebDavSettings, isTesting = uiState.isSyncing, completionId = uiState.webDavTestCompletion)
+
+    pendingSync?.let { direction ->
+        SyncModeDialog(direction, { pendingSync = null }) { pendingSync = null; onSync(it) }
+    }
+    if (showSettings) {
+        WebDavSettingsDialog(
+            uiState.webDavUrl, uiState.webDavUsername, uiState.webDavPassword,
+            uiState.webDavCredentialUnavailable, uiState.error ?: uiState.message,
+            uiState.error != null,
+            onDismiss = { showSettings = false },
+            onSave = { url, user, password -> onSaveWebDavSettings(url, user, password); showSettings = false },
+            onTest = onTestWebDavSettings,
+            isTesting = uiState.isSyncing,
+            completionId = uiState.webDavTestCompletion
+        )
+    }
 }
 
 @Composable
-internal fun WebDavSettingsDialog(initialUrl: String, initialUsername: String, initialPassword: String, passwordUnavailable: Boolean,
-    resultMessage: String? = null, resultError: Boolean = false, onDismiss: () -> Unit,
-    onSave: (String, String, String) -> Unit, onTest: (String, String, String) -> Unit, isTesting: Boolean = false, completionId: Long = 0) {
+private fun GlassHeader(
+    webDavLoaded: Boolean,
+    isSyncing: Boolean,
+    syncDescription: String,
+    syncingDescription: String,
+    onSyncClick: () -> Unit,
+    onSettingsClick: () -> Unit,
+    searchQuery: String,
+    onSearchChange: (String) -> Unit,
+    showReorder: Boolean,
+    reorderMode: Boolean,
+    onToggleReorder: () -> Unit,
+) {
+    val c = SDeckTheme.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(c.glassFill)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .padding(horizontal = SDeckSpace.s16, vertical = SDeckSpace.s12),
+        verticalArrangement = Arrangement.spacedBy(SDeckSpace.s12)
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                stringResource(R.string.app_name),
+                style = SDeckType.title.copy(color = c.textPrimary)
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(SDeckSpace.s8)) {
+                if (showReorder) {
+                    SDeckIconButton(
+                        icon = if (reorderMode) Icons.Default.Check else Icons.Default.SwapVert,
+                        contentDescription = stringResource(if (reorderMode) R.string.reorder_done else R.string.reorder_devices),
+                        onClick = onToggleReorder
+                    )
+                }
+                SDeckIconButton(
+                    icon = Icons.Default.CloudSync,
+                    contentDescription = syncDescription,
+                    onClick = onSyncClick,
+                    enabled = webDavLoaded && !isSyncing,
+                    modifier = Modifier.semantics {
+                        contentDescription = syncDescription
+                        if (isSyncing) stateDescription = syncingDescription
+                    }
+                )
+                SDeckIconButton(
+                    icon = Icons.Default.Settings,
+                    contentDescription = stringResource(R.string.settings),
+                    onClick = onSettingsClick,
+                    enabled = webDavLoaded
+                )
+            }
+        }
+
+        if (!reorderMode) {
+            SDeckTextField(
+                value = searchQuery,
+                onValueChange = onSearchChange,
+                label = stringResource(R.string.device_list_search),
+                placeholder = stringResource(R.string.device_list_search_hint),
+                singleLine = true,
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptyState(onAddDevice: () -> Unit) {
+    val c = SDeckTheme.colors
+    GlassSurface {
+        Column(
+            Modifier.padding(SDeckSpace.s24),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16)
+        ) {
+            Icon(
+                Icons.Default.Computer,
+                contentDescription = null,
+                modifier = Modifier.size(48.dp),
+                tint = c.accent
+            )
+            Text(
+                stringResource(R.string.empty_title),
+                style = SDeckType.title.copy(color = c.textPrimary)
+            )
+            Text(
+                stringResource(R.string.empty_body),
+                style = SDeckType.body.copy(color = c.textSecondary)
+            )
+            SDeckButton(
+                text = stringResource(R.string.add_device),
+                onClick = onAddDevice,
+                variant = SDeckButtonVariant.Primary,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
+private fun AddDeviceFab(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val c = SDeckTheme.colors
+    var expanded by remember { mutableStateOf(false) }
+
+    MorphContainer(
+        expanded = expanded,
+        collapsedSize = DpSize(56.dp, 56.dp),
+        expandedSize = DpSize(160.dp, 56.dp),
+        fill = c.accentSolid,
+        border = null,
+        modifier = modifier,
+        collapsedContent = {
+            SDeckIconButton(
+                icon = Icons.Default.Add,
+                contentDescription = stringResource(R.string.add_device),
+                onClick = onClick,
+                tint = c.onAccentSolid
+            )
+        },
+        expandedContent = {
+            Row(
+                Modifier.fillMaxSize().padding(horizontal = SDeckSpace.s16),
+                horizontalArrangement = Arrangement.spacedBy(SDeckSpace.s8),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Default.Add, null, tint = c.onAccentSolid)
+                Text(
+                    stringResource(R.string.add_device),
+                    style = SDeckType.body.copy(color = c.onAccentSolid),
+                    maxLines = 1
+                )
+            }
+        }
+    )
+
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(300)
+        expanded = true
+    }
+}
+
+@Composable
+@Deprecated("Retained for reorder mode only")
+private fun OldDeviceCard(
+    device: Device,
+    compact: Boolean,
+    reorderMode: Boolean,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onPinTop: () -> Unit,
+    onClick: () -> Unit
+) {
+    val c = SDeckTheme.colors
+    GlassSurface {
+        Column(Modifier.padding(SDeckSpace.s16), verticalArrangement = Arrangement.spacedBy(SDeckSpace.s12)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(SDeckSpace.s12), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(40.dp).clip(SDeckShape.control).background(c.glassFillRaised),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.Computer, null, tint = c.accent)
+                }
+                Text(
+                    device.name,
+                    style = SDeckType.heading.copy(color = c.textPrimary),
+                    modifier = Modifier.weight(1f)
+                )
+                if (reorderMode) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        SDeckIconButton(
+                            icon = Icons.Default.VerticalAlignTop,
+                            contentDescription = stringResource(R.string.reorder_pin_top, device.name),
+                            onClick = onPinTop,
+                            enabled = canMoveUp
+                        )
+                        SDeckIconButton(
+                            icon = Icons.Default.KeyboardArrowUp,
+                            contentDescription = stringResource(R.string.reorder_move_up, device.name),
+                            onClick = onMoveUp,
+                            enabled = canMoveUp
+                        )
+                        SDeckIconButton(
+                            icon = Icons.Default.KeyboardArrowDown,
+                            contentDescription = stringResource(R.string.reorder_move_down, device.name),
+                            onClick = onMoveDown,
+                            enabled = canMoveDown
+                        )
+                    }
+                }
+            }
+            Text(
+                "${device.host}:${device.port}",
+                style = SDeckType.secondary.copy(color = c.textSecondary)
+            )
+        }
+    }
+}
+
+@Composable
+internal fun WebDavSettingsDialog(
+    initialUrl: String,
+    initialUsername: String,
+    initialPassword: String,
+    passwordUnavailable: Boolean,
+    resultMessage: String? = null,
+    resultError: Boolean = false,
+    onDismiss: () -> Unit,
+    onSave: (String, String, String) -> Unit,
+    onTest: (String, String, String) -> Unit,
+    isTesting: Boolean = false,
+    completionId: Long = 0
+) {
     val context = LocalContext.current
     var url by remember { mutableStateOf(initialUrl) }
     var username by remember { mutableStateOf(initialUsername) }
@@ -172,139 +477,150 @@ internal fun WebDavSettingsDialog(initialUrl: String, initialUsername: String, i
     var submittedAtCompletion by remember { mutableLongStateOf(completionId) }
     val busy = isTesting || submitted
     LaunchedEffect(isTesting, completionId) {
-        // A completion identity also changes for repeated identical fast results.
-        // An old nonblank message is never evidence that this submission ended.
         if (isTesting || completionId != submittedAtCompletion) submitted = false
     }
-    AlertDialog(onDismissRequest = onDismiss, icon = { Icon(Icons.Default.CloudSync, null) },
-        title = { Text(stringResource(R.string.webdav_title)) }, text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Default.CloudSync, null) },
+        title = { Text(stringResource(R.string.webdav_title)) },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
                 Text(stringResource(R.string.webdav_subtitle))
-                OutlinedTextField(url, { url = it }, label = { Text(stringResource(R.string.webdav_url)) },
-                    placeholder = { Text("https://example.com/dav/") }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(username, { username = it }, label = { Text(stringResource(R.string.username)) }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(password, { password = it }, label = { Text(stringResource(R.string.password)) }, singleLine = true, enabled = !busy,
+                OutlinedTextField(
+                    url, { url = it },
+                    label = { Text(stringResource(R.string.webdav_url)) },
+                    placeholder = { Text("https://example.com/dav/") },
+                    singleLine = true,
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    username, { username = it },
+                    label = { Text(stringResource(R.string.username)) },
+                    singleLine = true,
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    password, { password = it },
+                    label = { Text(stringResource(R.string.password)) },
+                    singleLine = true,
+                    enabled = !busy,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = { IconButton(onClick = { showPassword = !showPassword }, enabled = !busy) {
-                        Icon(if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                            stringResource(if (showPassword) R.string.hide_password else R.string.show_password))
-                    } }, modifier = Modifier.fillMaxWidth())
+                    trailingIcon = {
+                        IconButton(onClick = { showPassword = !showPassword }, enabled = !busy) {
+                            Icon(
+                                if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                stringResource(if (showPassword) R.string.hide_password else R.string.show_password)
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
                 if (passwordUnavailable) ProductNotice(stringResource(R.string.webdav_locked), error = true)
                 if (!resultMessage.isNullOrBlank()) ProductNotice(UiMessages.text(context, resultMessage), error = resultError)
-                OutlinedButton(onClick = { if (!isTesting && !submitted) { submittedAtCompletion = completionId; submitted = true; onTest(url, username, password) } }, enabled = !busy && url.isNotBlank() && username.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    if (busy) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
+                OutlinedButton(
+                    onClick = {
+                        if (!isTesting && !submitted) {
+                            submittedAtCompletion = completionId
+                            submitted = true
+                            onTest(url, username, password)
+                        }
+                    },
+                    enabled = !busy && url.isNotBlank() && username.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    if (busy) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                    }
                     Text(stringResource(if (busy) R.string.testing_connection else R.string.test_connection))
                 }
                 if (busy) Text(stringResource(R.string.testing_connection_close), style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.webdav_security), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    stringResource(R.string.webdav_security),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-        }, confirmButton = {
-            TextButton(enabled = !busy && url.isNotBlank() && username.isNotBlank() && (!passwordUnavailable || password.isNotEmpty()),
-                onClick = { if (!isTesting && !submitted) { submittedAtCompletion = completionId; submitted = true; onSave(url, username, password) } }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.save)) }
-        }, dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(if (busy) R.string.close else R.string.cancel)) } })
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun DeviceCard(
-    device: Device,
-    compact: Boolean = false,
-    reorderMode: Boolean = false,
-    canMoveUp: Boolean = false,
-    canMoveDown: Boolean = false,
-    onMoveUp: () -> Unit = {},
-    onMoveDown: () -> Unit = {},
-    onPinTop: () -> Unit = {},
-    onClick: () -> Unit
-) {
-    Card(
-        onClick = onClick,
-        enabled = !reorderMode,
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        border = BorderStroke(
-            1.dp,
-            if (reorderMode) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-        ),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            disabledContentColor = MaterialTheme.colorScheme.onSurface
-        )
-    ) {
-        Column(Modifier.padding(if (compact) 16.dp else 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Surface(Modifier.size(if (compact) 36.dp else 44.dp), shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
-                    Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Computer, null, modifier = Modifier.size(if (compact) 20.dp else 24.dp)) }
-                }
-                Text(device.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (reorderMode) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onPinTop, enabled = canMoveUp) {
-                            Icon(Icons.Default.VerticalAlignTop, stringResource(R.string.reorder_pin_top, device.name))
-                        }
-                        IconButton(onClick = onMoveUp, enabled = canMoveUp) {
-                            Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.reorder_move_up, device.name))
-                        }
-                        IconButton(onClick = onMoveDown, enabled = canMoveDown) {
-                            Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.reorder_move_down, device.name))
-                        }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !busy && url.isNotBlank() && username.isNotBlank() && (!passwordUnavailable || password.isNotEmpty()),
+                onClick = {
+                    if (!isTesting && !submitted) {
+                        submittedAtCompletion = completionId
+                        submitted = true
+                        onSave(url, username, password)
                     }
-                } else {
-                    Icon(Icons.AutoMirrored.Filled.ArrowForward, null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                }
+                },
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) { Text(stringResource(R.string.save)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(if (busy) R.string.close else R.string.cancel))
             }
-            // A port is an indivisible unit. Full identifiers remain in semantics
-            // and on the detail/edit route; visual ellipsis never rewrites them.
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(device.host, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Text(":${device.port}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, softWrap = false)
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)) {
-                    Text("${device.width} × ${device.height}", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
-                }
-                Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)) {
-                    Text("TLS · NLA", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
-                }
-                if (device.username.isNotEmpty()) {
-                    Text(device.username, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(vertical = 2.dp))
-                }
-            }
-            if (device.credentialUnavailable) Text(stringResource(if (device.passwordFormat == 2) R.string.password_missing else R.string.password_locked),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
-    }
+    )
 }
 
 @Composable
 internal fun SyncModeDialog(direction: SyncDirection, onDismiss: () -> Unit, onConfirm: (SyncDirection) -> Unit) {
     var includePasswords by remember(direction) { mutableStateOf(false) }
     val download = direction == SyncDirection.DOWNLOAD
-    AlertDialog(onDismissRequest = onDismiss, icon = { Icon(Icons.Default.CloudSync, null) }, title = { Text(stringResource(R.string.sync_file_title)) }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(stringResource(R.string.sync_profile_info))
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(includePasswords, role = Role.Checkbox, onValueChange = { includePasswords = it }),
-                verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(includePasswords, onCheckedChange = null)
-                Text(stringResource(R.string.sync_legacy), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Default.CloudSync, null) },
+        title = { Text(stringResource(R.string.sync_file_title)) },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Text(stringResource(R.string.sync_profile_info))
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .toggleable(includePasswords, role = Role.Checkbox, onValueChange = { includePasswords = it }),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(includePasswords, onCheckedChange = null)
+                    Text(
+                        stringResource(R.string.sync_legacy),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+                if (includePasswords) ProductNotice(
+                    stringResource(if (download) R.string.sync_legacy_download else R.string.sync_legacy_warning),
+                    error = true
+                )
+                Text(stringResource(R.string.sync_merge_info), style = MaterialTheme.typography.bodySmall)
             }
-            if (includePasswords) ProductNotice(stringResource(if (download) R.string.sync_legacy_download else R.string.sync_legacy_warning), error = true)
-            Text(stringResource(R.string.sync_merge_info), style = MaterialTheme.typography.bodySmall)
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(if (includePasswords) direction.withPasswords() else direction) },
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text(
+                    stringResource(
+                        if (includePasswords && !download) R.string.sync_plaintext_confirm
+                        else R.string.continue_action
+                    )
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.cancel))
+            }
         }
-    }, confirmButton = {
-        TextButton(onClick = { onConfirm(if (includePasswords) direction.withPasswords() else direction) }, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text(stringResource(if (includePasswords && !download) R.string.sync_plaintext_confirm else R.string.continue_action))
-        }
-    }, dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.cancel)) } })
+    )
 }
