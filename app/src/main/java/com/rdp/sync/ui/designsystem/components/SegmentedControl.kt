@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +46,13 @@ fun <T> SegmentedControl(
     val density = LocalDensity.current
     val segmentWidth = remember { Animatable(0f) }
     val offsetX = remember { Animatable(0f) }
+    val segmentWidthPx = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    
+    LaunchedEffect(segmentWidthPx.floatValue) {
+        if (segmentWidthPx.floatValue > 0f) {
+            segmentWidth.snapTo(segmentWidthPx.floatValue)
+        }
+    }
     
     LaunchedEffect(selectedIndex) {
         offsetX.animateTo(
@@ -82,7 +90,9 @@ fun <T> SegmentedControl(
                         .weight(1f)
                         .height(32.dp)
                         .onSizeChanged { size ->
-                            if (index == 0) segmentWidth.snapTo(size.width.toFloat())
+                            if (index == 0 && size.width > 0) {
+                                segmentWidthPx.floatValue = size.width.toFloat()
+                            }
                         }
                         .pressFeedback(interaction)
                         .clickable(

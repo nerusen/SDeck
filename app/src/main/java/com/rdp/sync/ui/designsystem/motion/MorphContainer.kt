@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -37,6 +38,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.util.lerp
+import androidx.compose.ui.zIndex
 import com.rdp.sync.ui.designsystem.tokens.SDeckMotion
 import com.rdp.sync.ui.designsystem.tokens.SDeckShape
 import kotlin.math.min
@@ -87,7 +89,7 @@ private fun MorphLayer(
 ) {
     Box(
         Modifier
-            .androidx.compose.ui.zIndex(if (active) 1f else 0f)
+            .zIndex(if (active) 1f else 0f)
             .requiredSize(size)
             .graphicsLayer { this.alpha = alphaProvider() }
             .drawWithContent { if (alphaProvider() > 0f) drawContent() }
@@ -135,7 +137,7 @@ fun MorphContainer(
                 shape = MorphShape(progress.value, expandedCorner.toPx())
                 clip = true
             }
-            .androidx.compose.ui.draw.drawBehind {
+            .drawBehind {
                 drawRect(fill)
                 if (border != null) {
                     val sw = borderWidth.toPx()
