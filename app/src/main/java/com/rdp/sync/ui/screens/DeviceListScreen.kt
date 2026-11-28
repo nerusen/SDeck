@@ -53,7 +53,7 @@ private fun Device.toCardUi() = DeviceCardUi(
     admin = false,
 )
 
-private val HeaderHeight = 136.dp
+
 
 @Composable
 fun DeviceListScreen(
@@ -196,12 +196,6 @@ fun DeviceListScreen(
                                 )
                             }
                         }
-                        item(key = "hint") {
-                            ProductNotice(
-                                stringResource(R.string.sync_hint),
-                                modifier = Modifier.padding(top = SDeckSpace.s16)
-                            )
-                        }
                     }
                 }
             }
@@ -279,7 +273,6 @@ private fun GlassHeader(
             .fillMaxWidth()
             .background(c.surface)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-            .height(HeaderHeight)
             .padding(horizontal = SDeckSpace.s16, vertical = SDeckSpace.s12),
         verticalArrangement = Arrangement.spacedBy(SDeckSpace.s12)
     ) {

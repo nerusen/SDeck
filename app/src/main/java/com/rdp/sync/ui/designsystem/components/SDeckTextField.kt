@@ -80,11 +80,13 @@ fun SDeckTextField(
     }
     
     Column(modifier) {
-        Text(
-            text = label,
-            style = SDeckType.meta.copy(color = c.textSecondary),
-            modifier = Modifier.padding(bottom = SDeckSpace.s8)
-        )
+        if (label.isNotEmpty()) {
+            Text(
+                text = label,
+                style = SDeckType.meta.copy(color = c.textSecondary),
+                modifier = Modifier.padding(bottom = SDeckSpace.s8)
+            )
+        }
         
         BasicTextField(
             value = value,
