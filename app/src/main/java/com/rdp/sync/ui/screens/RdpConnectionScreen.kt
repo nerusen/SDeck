@@ -439,7 +439,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
             )
         },
         desktop = {
-            Box(Modifier.fillMaxSize().background(Color(0xFF020617)), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
                 if (isConnected) {
                     AndroidView(
                         factory = { RdpDesktopView(it, input).also { view ->

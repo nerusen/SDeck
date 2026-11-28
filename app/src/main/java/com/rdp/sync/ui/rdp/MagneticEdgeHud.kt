@@ -46,6 +46,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.rdp.sync.R
 import com.rdp.sync.network.RdpInputDispatcher
+import com.rdp.sync.ui.designsystem.theme.SDeckTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -122,7 +123,7 @@ internal fun rememberHudDockState(preferences: SharedPreferences): HudDockState 
     remember(preferences) { HudDockState.fromPreferences(preferences) }
 
 /**
- * Edge-docked translucent pill + Bento frosted-glass command HUD.
+ * Edge-docked translucent pill + frosted-glass command HUD.
  * Auto-tucks into the nearest screen bezel after 2.8s idle so remote corners stay 100% clickable,
  * while maintaining >=48dp vertical touch target compliance in all states.
  */
@@ -153,6 +154,7 @@ internal fun MagneticEdgeHud(
     onRotateScreen: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val colors = SDeckTheme.colors
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
     val menuScroll = rememberScrollState()
@@ -217,8 +219,8 @@ internal fun MagneticEdgeHud(
     Box {
         Surface(
             shape = pillShape,
-            color = Color(0xFF0F172A).copy(alpha = handleAlpha),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = if (idleTucked) 0.18f else 0.28f)),
+            color = colors.surface.copy(alpha = handleAlpha),
+            border = BorderStroke(1.dp, colors.border.copy(alpha = if (idleTucked) 0.6f else 0.8f)),
             shadowElevation = if (idleTucked) 1.dp else 6.dp,
             modifier = Modifier
                 .size(width = handleWidth, height = handleHeight)
@@ -266,13 +268,13 @@ internal fun MagneticEdgeHud(
                             .width(3.5.dp)
                             .height(22.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF7DDBC9).copy(alpha = 0.88f))
+                            .background(colors.textSecondary)
                     )
                 } else {
                     Icon(
                         imageVector = if (expanded) Icons.Default.Close else Icons.Default.GridView,
                         contentDescription = null,
-                        tint = Color(0xFFE2F1EE),
+                        tint = colors.textPrimary,
                         modifier = Modifier.size(21.dp)
                     )
                 }
@@ -292,8 +294,8 @@ internal fun MagneticEdgeHud(
             ) {
                 Surface(
                     shape = RoundedCornerShape(22.dp),
-                    color = Color(0xF20E1720),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                    color = colors.surfaceElevated.copy(alpha = 0.95f),
+                    border = BorderStroke(1.dp, colors.border),
                     shadowElevation = 14.dp,
                     modifier = Modifier
                         .width(cardWidth)
@@ -315,12 +317,12 @@ internal fun MagneticEdgeHud(
                                 Modifier
                                     .size(8.dp)
                                     .clip(CircleShape)
-                                    .background(if (connected) Color(0xFF34D399) else Color(0xFFFBBF24))
+                                    .background(if (connected) colors.success else colors.warning)
                             )
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     text = deviceName,
-                                    color = Color(0xFFF1F5F9),
+                                    color = colors.textPrimary,
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
@@ -332,7 +334,7 @@ internal fun MagneticEdgeHud(
                                     } else {
                                         context.getString(R.string.hud_os_windows_rdp)
                                     },
-                                    color = Color(0xFF94A3B8),
+                                    color = colors.textSecondary,
                                     style = MaterialTheme.typography.labelSmall,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -341,8 +343,8 @@ internal fun MagneticEdgeHud(
                             FilledTonalButton(
                                 onClick = { expanded = false; onExit() },
                                 colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = Color(0xFF3B1820),
-                                    contentColor = Color(0xFFFFB4AB)
+                                    containerColor = colors.dangerTint,
+                                    contentColor = colors.danger
                                 ),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                 modifier = Modifier.heightIn(min = 34.dp)
@@ -353,7 +355,7 @@ internal fun MagneticEdgeHud(
                             }
                         }
 
-                        // Tier 2: Bento 2-Column Primary Controls (scales cleanly at 320dp & 1.5x font)
+                        // Tier 2: 2-Column Primary Controls
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             HudBentoTile(
                                 icon = Icons.Default.Keyboard,
@@ -409,7 +411,7 @@ internal fun MagneticEdgeHud(
                             )
                         }
 
-                        // Tier 3: Wrapping Tactile Quick-Key Grid (vertical-scroll native, zero horizontal clipping)
+                        // Tier 3: Wrapping Tactile Quick-Key Grid
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -424,7 +426,7 @@ internal fun MagneticEdgeHud(
                             HudKeyChip("Ctrl+Alt+Del", enabled = connected) { expanded = false; input.enqueueShortcut(0x1D, 0x38, 0xE053) }
                         }
 
-                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                        HorizontalDivider(color = colors.border)
 
                         // Tier 4: Streamlined Display & Phone Storage Drive
                         HudActionRow(Icons.Default.Tune, context.getString(R.string.display_settings), true) {
@@ -452,6 +454,7 @@ internal fun SessionImeQuickBar(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val colors = SDeckTheme.colors
     var latchedCtrl by remember { mutableStateOf(false) }
     var latchedAlt by remember { mutableStateOf(false) }
     var latchedShift by remember { mutableStateOf(false) }
@@ -471,8 +474,8 @@ internal fun SessionImeQuickBar(
 
     AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut(), modifier = modifier) {
         Surface(
-            color = Color(0xEB0B131B),
-            border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.12f)),
+            color = colors.surfaceElevated.copy(alpha = 0.92f),
+            border = BorderStroke(0.5.dp, colors.border),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(40.dp)
@@ -511,7 +514,7 @@ internal fun SessionImeQuickBar(
                     Icon(
                         Icons.Default.KeyboardHide,
                         contentDescription = context.getString(R.string.toggle_keyboard),
-                        tint = Color(0xFFCBD5E1),
+                        tint = colors.textSecondary,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -529,12 +532,13 @@ private fun HudBentoTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val bg = if (active) Color(0xFF134E4A) else Color(0xFF182430)
-    val fg = if (!enabled) Color(0xFF64748B) else if (active) Color(0xFF7DDBC9) else Color(0xFFE2E8F0)
+    val colors = SDeckTheme.colors
+    val bg = if (active) colors.surfacePressed else colors.surface
+    val fg = if (!enabled) colors.textTertiary else if (active) colors.textPrimary else colors.textSecondary
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = bg,
-        border = BorderStroke(1.dp, if (active) Color(0xFF2DD4BF).copy(alpha = 0.45f) else Color.White.copy(alpha = 0.07f)),
+        border = BorderStroke(1.dp, if (active) colors.borderFocused else colors.border),
         modifier = modifier
             .heightIn(min = 54.dp)
             .clip(RoundedCornerShape(14.dp))
@@ -560,10 +564,11 @@ private fun HudBentoTile(
 
 @Composable
 private fun HudKeyChip(label: String, enabled: Boolean, onClick: () -> Unit) {
+    val colors = SDeckTheme.colors
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = Color(0xFF1E293B),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.border),
         modifier = Modifier
             .heightIn(min = 30.dp)
             .clip(RoundedCornerShape(8.dp))
@@ -572,7 +577,7 @@ private fun HudKeyChip(label: String, enabled: Boolean, onClick: () -> Unit) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)) {
             Text(
                 text = label,
-                color = if (enabled) Color(0xFFF1F5F9) else Color(0xFF64748B),
+                color = if (enabled) colors.textPrimary else colors.textTertiary,
                 style = MaterialTheme.typography.labelSmall,
                 textAlign = TextAlign.Center
             )
@@ -582,10 +587,11 @@ private fun HudKeyChip(label: String, enabled: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun HudLatchChip(label: String, active: Boolean, onClick: () -> Unit) {
+    val colors = SDeckTheme.colors
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = if (active) Color(0xFF0F766E) else Color(0xFF1E293B),
-        border = BorderStroke(1.dp, if (active) Color(0xFF5EEAD4) else Color.White.copy(alpha = 0.10f)),
+        color = if (active) colors.surfacePressed else colors.surface,
+        border = BorderStroke(1.dp, if (active) colors.borderFocused else colors.border),
         modifier = Modifier
             .heightIn(min = 28.dp)
             .clip(RoundedCornerShape(8.dp))
@@ -594,7 +600,7 @@ private fun HudLatchChip(label: String, active: Boolean, onClick: () -> Unit) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)) {
             Text(
                 text = label,
-                color = if (active) Color(0xFFCCFBF1) else Color(0xFFE2E8F0),
+                color = if (active) colors.textPrimary else colors.textSecondary,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
             )
@@ -604,6 +610,7 @@ private fun HudLatchChip(label: String, active: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun HudActionRow(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+    val colors = SDeckTheme.colors
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -617,12 +624,12 @@ private fun HudActionRow(icon: ImageVector, label: String, enabled: Boolean, onC
         Icon(
             icon,
             contentDescription = null,
-            tint = if (enabled) Color(0xFF7DDBC9) else Color(0xFF64748B),
+            tint = if (enabled) colors.textSecondary else colors.textTertiary,
             modifier = Modifier.size(17.dp)
         )
         Text(
             text = label,
-            color = if (enabled) Color(0xFFE2E8F0) else Color(0xFF64748B),
+            color = if (enabled) colors.textPrimary else colors.textTertiary,
             style = MaterialTheme.typography.bodySmall,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
@@ -632,10 +639,11 @@ private fun HudActionRow(icon: ImageVector, label: String, enabled: Boolean, onC
 
 @Composable
 private fun HudMiniActionButton(label: String, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val colors = SDeckTheme.colors
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = Color(0xFF17222D),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.border),
         modifier = modifier
             .heightIn(min = 34.dp)
             .clip(RoundedCornerShape(10.dp))
@@ -644,7 +652,7 @@ private fun HudMiniActionButton(label: String, enabled: Boolean, modifier: Modif
         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp)) {
             Text(
                 text = label,
-                color = if (enabled) Color(0xFFCBD5E1) else Color(0xFF64748B),
+                color = if (enabled) colors.textSecondary else colors.textTertiary,
                 style = MaterialTheme.typography.labelSmall,
                 maxLines = 2,
                 textAlign = TextAlign.Center,
