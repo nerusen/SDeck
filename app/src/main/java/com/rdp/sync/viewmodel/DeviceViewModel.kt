@@ -89,6 +89,16 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun duplicateDevice(device: Device, onSaved: () -> Unit = {}) {
+        if (_uiState.value.isSaving) return
+        _uiState.update { it.copy(isSaving = true, error = null) }
+        viewModelScope.launch {
+            val duplicate = device.copy(id = 0, name = "${device.name} (Copy)")
+            try { repository.insertDevice(duplicate); onSaved() } catch (e: Exception) { _uiState.update { it.copy(error = safeOperationMessage(e)) } }
+            finally { _uiState.update { it.copy(isSaving = false) } }
+        }
+    }
+
     fun moveDevice(deviceId: Long, delta: Int) {
         val current = _uiState.value.devices.toMutableList()
         val index = current.indexOfFirst { it.id == deviceId }

@@ -26,6 +26,23 @@ data class ResolutionPreset(
     val scalingPercent: Int
 )
 
+data class CredentialProfile(
+    val id: String,
+    val name: String,
+    val username: String,
+    val password: String,
+    val domain: String
+)
+
+data class GatewayProfile(
+    val id: String,
+    val name: String,
+    val hostname: String,
+    val port: Int,
+    val username: String,
+    val password: String
+)
+
 data class AppSettings(
     val allowDisplayAutoLock: Boolean = false,
     val useUdpTransport: Boolean = true,
@@ -36,7 +53,9 @@ data class AppSettings(
     val sessionOrientation: SessionOrientation = SessionOrientation.LANDSCAPE,
     val useHardwareAcceleration: Boolean = true,
     val defaultResolutionMode: String = "MATCH_DEVICE",
-    val customResolutionPresets: List<ResolutionPreset> = emptyList()
+    val customResolutionPresets: List<ResolutionPreset> = emptyList(),
+    val credentialProfiles: List<CredentialProfile> = emptyList(),
+    val gatewayProfiles: List<GatewayProfile> = emptyList()
 )
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "app_settings")
@@ -53,6 +72,8 @@ class AppSettingsStore(private val context: Context) {
         val USE_HARDWARE_ACCELERATION = booleanPreferencesKey("use_hardware_acceleration")
         val DEFAULT_RESOLUTION_MODE = stringPreferencesKey("default_resolution_mode")
         val CUSTOM_RESOLUTION_PRESETS = stringPreferencesKey("custom_resolution_presets")
+        val CREDENTIAL_PROFILES = stringPreferencesKey("credential_profiles")
+        val GATEWAY_PROFILES = stringPreferencesKey("gateway_profiles")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -72,21 +93,59 @@ class AppSettingsStore(private val context: Context) {
             defaultResolutionMode = prefs[Keys.DEFAULT_RESOLUTION_MODE] ?: "MATCH_DEVICE",
             customResolutionPresets = prefs[Keys.CUSTOM_RESOLUTION_PRESETS]?.let { jsonStr ->
                 try { decodePresetList(jsonStr) } catch (_: Exception) { emptyList() }
+            } ?: emptyList(),
+            credentialProfiles = prefs[Keys.CREDENTIAL_PROFILES]?.let { jsonStr ->
+                try { decodeCredentialList(jsonStr) } catch (_: Exception) { emptyList() }
+            } ?: emptyList(),
+            gatewayProfiles = prefs[Keys.GATEWAY_PROFILES]?.let { jsonStr ->
+                try { decodeGatewayList(jsonStr) } catch (_: Exception) { emptyList() }
             } ?: emptyList()
         )
     }
     
     private fun encodePresetList(presets: List<ResolutionPreset>): String {
-        return presets.joinToString("|") { "${it.id},${it.name},${it.width},${it.height},${it.scalingPercent}" }
+        return presets.joinToString("|") { "${it.id}§${it.name}§${it.width}§${it.height}§${it.scalingPercent}" }
     }
     
     private fun decodePresetList(encoded: String): List<ResolutionPreset> {
         if (encoded.isBlank()) return emptyList()
         return encoded.split("|").mapNotNull { entry ->
-            val parts = entry.split(",")
+            val parts = entry.split("§")
             if (parts.size == 5) {
                 try {
                     ResolutionPreset(parts[0], parts[1], parts[2].toInt(), parts[3].toInt(), parts[4].toInt())
+                } catch (_: Exception) { null }
+            } else null
+        }
+    }
+    
+    private fun encodeCredentialList(credentials: List<CredentialProfile>): String {
+        return credentials.joinToString("|") { "${it.id}§${it.name}§${it.username}§${it.password}§${it.domain}" }
+    }
+    
+    private fun decodeCredentialList(encoded: String): List<CredentialProfile> {
+        if (encoded.isBlank()) return emptyList()
+        return encoded.split("|").mapNotNull { entry ->
+            val parts = entry.split("§")
+            if (parts.size == 5) {
+                try {
+                    CredentialProfile(parts[0], parts[1], parts[2], parts[3], parts[4])
+                } catch (_: Exception) { null }
+            } else null
+        }
+    }
+    
+    private fun encodeGatewayList(gateways: List<GatewayProfile>): String {
+        return gateways.joinToString("|") { "${it.id}§${it.name}§${it.hostname}§${it.port}§${it.username}§${it.password}" }
+    }
+    
+    private fun decodeGatewayList(encoded: String): List<GatewayProfile> {
+        if (encoded.isBlank()) return emptyList()
+        return encoded.split("|").mapNotNull { entry ->
+            val parts = entry.split("§")
+            if (parts.size == 6) {
+                try {
+                    GatewayProfile(parts[0], parts[1], parts[2], parts[3].toInt(), parts[4], parts[5])
                 } catch (_: Exception) { null }
             } else null
         }
@@ -130,5 +189,13 @@ class AppSettingsStore(private val context: Context) {
     
     suspend fun updateCustomResolutionPresets(presets: List<ResolutionPreset>) {
         context.dataStore.edit { it[Keys.CUSTOM_RESOLUTION_PRESETS] = encodePresetList(presets) }
+    }
+    
+    suspend fun updateCredentialProfiles(credentials: List<CredentialProfile>) {
+        context.dataStore.edit { it[Keys.CREDENTIAL_PROFILES] = encodeCredentialList(credentials) }
+    }
+    
+    suspend fun updateGatewayProfiles(gateways: List<GatewayProfile>) {
+        context.dataStore.edit { it[Keys.GATEWAY_PROFILES] = encodeGatewayList(gateways) }
     }
 }

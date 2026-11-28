@@ -314,4 +314,27 @@ RDP passwords are not sent and the legacy cloud file is untouched. Import preser
     <string name="about_license_content">SDeck is open-source software. Copyright © 2026 Nelsen Chandra. All rights reserved.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</string>
     <string name="about_privacy_content">SDeck is a local-first Remote Desktop client. All device profiles, saved credentials, session preview thumbnails, and settings are stored locally on your device using encrypted Android storage.\n\nNo telemetry, analytics, or tracking is collected. No data is sent to any remote server except:\n• Your explicitly configured RDP connections to your own servers\n• Optional WebDAV sync connections strictly to the server address you configure\n\nWebDAV sync is entirely optional. When enabled, only connection profiles (host, port, username, resolution) are uploaded by default. Passwords remain local unless you explicitly enable legacy password sync.\n\nThe app requires network permission to connect to your RDP servers, and optional storage permission for session preview thumbnails and log export.</string>
     <string name="about_third_party_content">SDeck is built on the following open-source projects:\n\n1. rdpsync-android\nUpstream Android RDP client foundation\nOriginal authors and contributors\n\n2. FreeRDP &amp; WinPR\nApache License 2.0\nCopyright © FreeRDP contributors\nhttps://www.freerdp.com/\n\n3. Manrope &amp; JetBrains Mono Fonts\nSIL Open Font License 1.1\nManrope by Mikhail Sharanda\nJetBrains Mono by JetBrains\n\n4. Android Jetpack (Compose, Material 3, Room, Navigation, Lifecycle)\nApache License 2.0\nCopyright © The Android Open Source Project\n\n5. Kotlin &amp; Kotlin Coroutines\nApache License 2.0\nCopyright © JetBrains and contributors\n\nComplete license texts and source code are available in the project repository.</string>
+    <string name="credential_custom">Custom / Manual entry</string>
+    <string name="credential_saved_label">Saved credential</string>
+    <string name="credential_save_toggle">Save to Credentials manager</string>
+    <string name="orientation_label">Orientation</string>
+    <string name="orientation_global">Global default</string>
+    <string name="gateway_section">Gateway</string>
+    <string name="gateway_label">RD Gateway</string>
+    <string name="gateway_none">No gateway</string>
+    <string name="gateway_bypass_local">Don\'t use gateway for local addresses</string>
+    <string name="redirection_section">Device &amp; Audio Redirection</string>
+    <string name="sound_label">Sound</string>
+    <string name="sound_local">Play sound on this device</string>
+    <string name="sound_remote">Play sound on the remote PC</string>
+    <string name="sound_none">Don\'t play sound</string>
+    <string name="redirect_microphone">Microphone</string>
+    <string name="redirect_camera">Camera</string>
+    <string name="redirect_storage">Storage (RdpSync on Android)</string>
+    <string name="redirect_clipboard">Clipboard</string>
+    <string name="redirect_location">Location</string>
+    <string name="server_options_section">Server options</string>
+    <string name="swap_mouse_buttons">Swap mouse buttons</string>
+    <string name="duplicate_connection">Duplicate connection</string>
+    <string name="connect_missing_permissions">Missing permissions: %1$s. Enable them in Settings to use these redirections.</string>
 </resources>

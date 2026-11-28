@@ -78,6 +78,7 @@ import com.rdp.sync.security.CertificateAttemptGuard
 import com.rdp.sync.security.CertificateChallengeSnapshot
 import com.rdp.sync.security.CertificateEndpoint
 import com.rdp.sync.security.CertificateTrustPolicy
+import com.rdp.sync.ui.permissions.requestRedirectionPermissionsIfNeeded
 import com.rdp.sync.security.CertificateTrustStore
 import com.rdp.sync.security.PendingCertificateTrust
 import com.rdp.sync.network.RdpInputDispatcher
@@ -200,6 +201,14 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         if (credentialsUnavailable) {
             status = if (device.passwordFormat == 2) context.getString(R.string.connect_missing_password)
                 else context.getString(R.string.connect_locked_password)
+            connecting = false
+            return@LaunchedEffect
+        }
+        val missingPermissions = requestRedirectionPermissionsIfNeeded(
+            context, device.redirectMicrophone, device.redirectCamera, device.redirectLocation, device.redirectStorage
+        )
+        if (missingPermissions.isNotEmpty()) {
+            status = context.getString(R.string.connect_missing_permissions, missingPermissions.joinToString(", "))
             connecting = false
             return@LaunchedEffect
         }

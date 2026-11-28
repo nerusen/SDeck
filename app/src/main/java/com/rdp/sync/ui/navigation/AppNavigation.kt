@@ -133,6 +133,11 @@ fun AppNavigation() {
                     onDelete = {
                         viewModel.deleteDevice(device)
                         navController.popBackStack()
+                    },
+                    onDuplicate = {
+                        viewModel.duplicateDevice(device) {
+                            navController.popBackStack()
+                        }
                     }
                 )
             }

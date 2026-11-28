@@ -44,6 +44,7 @@ fun DeviceDetailScreen(
     onEdit: () -> Unit,
     onConnect: () -> Unit,
     onDelete: () -> Unit,
+    onDuplicate: () -> Unit = {},
     @Suppress("UNUSED_PARAMETER") onConnectWithSharedDrive: ((SharedDriveMode) -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -241,6 +242,18 @@ fun DeviceDetailScreen(
                             MetricText("${device.width}×${device.height}", null, large = false)
                         }
                     }
+                }
+
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(SDeckSpace.s8)
+                ) {
+                    SDeckButton(
+                        text = stringResource(R.string.duplicate_connection),
+                        onClick = onDuplicate,
+                        variant = SDeckButtonVariant.Secondary,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
 
                 SDeckButton(

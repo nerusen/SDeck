@@ -24,18 +24,22 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.dp
 import com.rdp.sync.R
-import com.rdp.sync.data.Device
+import com.rdp.sync.RdpSyncApplication
+import com.rdp.sync.data.*
 import com.rdp.sync.ui.components.*
 import com.rdp.sync.ui.designsystem.components.*
 import com.rdp.sync.ui.designsystem.theme.SDeckTheme
 import com.rdp.sync.ui.designsystem.tokens.SDeckShape
 import com.rdp.sync.ui.designsystem.tokens.SDeckSpace
 import com.rdp.sync.ui.designsystem.tokens.SDeckType
+import java.util.UUID
 
-private val ResolutionOptions = listOf(
+private val BuiltInResolutionOptions = listOf(
+    "Match this device" to null,
     "1920×1080" to (1920 to 1080),
+    "1640×768" to (1640 to 768),
     "1280×720" to (1280 to 720),
-    "1024×768" to (1024 to 768),
+    "1024×768" to (1024 to 768)
 )
 
 @Composable
@@ -47,6 +51,9 @@ fun DeviceEditScreen(
     isSaving: Boolean = false
 ) {
     val context = LocalContext.current
+    val app = context.applicationContext as RdpSyncApplication
+    val appSettings by app.settingsStore.settings.collectAsState(initial = AppSettings())
+
     var name by rememberSaveable(device?.id) { mutableStateOf(device?.name.orEmpty()) }
     var host by rememberSaveable(device?.id) { mutableStateOf(device?.host.orEmpty()) }
     var portText by rememberSaveable(device?.id) { mutableStateOf((device?.port ?: 3389).toString()) }
@@ -57,13 +64,50 @@ fun DeviceEditScreen(
     var showPassword by remember { mutableStateOf(false) }
     var attemptedSave by remember { mutableStateOf(false) }
 
+    var selectedCredentialId by rememberSaveable(device?.id) { mutableStateOf(device?.credentialId.orEmpty()) }
+    var saveToCredentials by rememberSaveable { mutableStateOf(false) }
+
+    var orientationOverride by rememberSaveable(device?.id) { mutableStateOf(device?.orientationOverride ?: "GLOBAL") }
+    var customWidth by rememberSaveable(device?.id) { mutableStateOf((device?.width ?: 1920).toString()) }
+    var customHeight by rememberSaveable(device?.id) { mutableStateOf((device?.height ?: 1080).toString()) }
+    var desktopScaleFactor by rememberSaveable(device?.id) { mutableStateOf((device?.desktopScaleFactor ?: 100).toString()) }
+    var showCustomResDialog by remember { mutableStateOf(false) }
+
     val currentRes = "${device?.width ?: 1920}×${device?.height ?: 1080}"
-    val selectedIndex = ResolutionOptions.indexOfFirst { it.first == currentRes }.coerceAtLeast(0)
-    var resolutionIndex by remember { mutableIntStateOf(selectedIndex) }
-    
+    val builtInMatch = BuiltInResolutionOptions.find { it.first != "Match this device" && it.first == currentRes }
+    val customPresetMatch = appSettings.customResolutionPresets.find { "${it.width}×${it.height}" == currentRes }
+    val initialResolution = when {
+        device == null -> "Match this device"
+        builtInMatch != null -> builtInMatch.first
+        customPresetMatch != null -> customPresetMatch.name
+        else -> "Custom"
+    }
+    var selectedResolution by rememberSaveable(device?.id) { mutableStateOf(initialResolution) }
+
+    var gatewayId by rememberSaveable(device?.id) { mutableStateOf(device?.gatewayId.orEmpty()) }
+    var bypassGatewayForLocal by rememberSaveable(device?.id) { mutableStateOf(device?.bypassGatewayForLocal ?: true) }
+    var showAddGatewayDialog by remember { mutableStateOf(false) }
+
+    var soundMode by rememberSaveable(device?.id) { mutableStateOf(device?.soundMode ?: "LOCAL") }
+    var redirectMicrophone by rememberSaveable(device?.id) { mutableStateOf(device?.redirectMicrophone ?: false) }
+    var redirectCamera by rememberSaveable(device?.id) { mutableStateOf(device?.redirectCamera ?: false) }
+    var redirectStorage by rememberSaveable(device?.id) { mutableStateOf(device?.redirectStorage ?: false) }
     var clipboardSync by rememberSaveable(device?.id) { mutableStateOf(device?.clipboardSync ?: true) }
-    var remoteAudio by rememberSaveable(device?.id) { mutableStateOf(device?.remoteAudio ?: true) }
+    var redirectLocation by rememberSaveable(device?.id) { mutableStateOf(device?.redirectLocation ?: false) }
+
     var adminMode by rememberSaveable(device?.id) { mutableStateOf(device?.adminMode ?: false) }
+    var swapMouseButtons by rememberSaveable(device?.id) { mutableStateOf(device?.swapMouseButtons ?: false) }
+
+    LaunchedEffect(selectedCredentialId) {
+        if (selectedCredentialId.isNotEmpty() && selectedCredentialId != "CUSTOM") {
+            val cred = appSettings.credentialProfiles.find { it.id == selectedCredentialId }
+            if (cred != null) {
+                username = cred.username
+                password = cred.password
+                domain = cred.domain
+            }
+        }
+    }
 
     val port = portText.toIntOrNull()
     val validPort = port != null && port in 1..65535
@@ -73,7 +117,50 @@ fun DeviceEditScreen(
     fun save() {
         attemptedSave = true
         if (!canSave || !validPort || !validRequired) return
-        val (w, h) = ResolutionOptions[resolutionIndex].second
+
+        val (w, h, scale) = when {
+            selectedResolution == "Match this device" -> {
+                val dm = context.resources.displayMetrics
+                Triple(dm.widthPixels, dm.heightPixels, 100)
+            }
+            selectedResolution == "Custom" -> {
+                val cw = customWidth.toIntOrNull() ?: 1920
+                val ch = customHeight.toIntOrNull() ?: 1080
+                val cs = desktopScaleFactor.toIntOrNull()?.coerceIn(100, 500) ?: 100
+                Triple(cw, ch, cs)
+            }
+            else -> {
+                val builtIn = BuiltInResolutionOptions.find { it.first == selectedResolution }
+                if (builtIn != null && builtIn.second != null) {
+                    Triple(builtIn.second!!.first, builtIn.second!!.second, 100)
+                } else {
+                    val preset = appSettings.customResolutionPresets.find { it.name == selectedResolution }
+                    if (preset != null) {
+                        Triple(preset.width, preset.height, preset.scalingPercent)
+                    } else {
+                        Triple(1920, 1080, 100)
+                    }
+                }
+            }
+        }
+
+        if (saveToCredentials && username.isNotBlank()) {
+            val credId = UUID.randomUUID().toString()
+            val newCred = CredentialProfile(
+                id = credId,
+                name = "$username@${domain.ifEmpty { "default" }}",
+                username = username,
+                password = password,
+                domain = domain
+            )
+            val existing = appSettings.credentialProfiles.toMutableList()
+            existing.removeAll { it.username == username && it.domain == domain }
+            existing.add(newCred)
+            kotlinx.coroutines.GlobalScope.launch {
+                app.settingsStore.updateCredentialProfiles(existing)
+            }
+        }
+
         onSave(
             Device(
                 id = device?.id ?: 0,
@@ -87,8 +174,19 @@ fun DeviceEditScreen(
                 width = w,
                 height = h,
                 clipboardSync = clipboardSync,
-                remoteAudio = remoteAudio,
-                adminMode = adminMode
+                remoteAudio = soundMode == "REMOTE",
+                adminMode = adminMode,
+                orientationOverride = orientationOverride,
+                soundMode = soundMode,
+                redirectMicrophone = redirectMicrophone,
+                redirectCamera = redirectCamera,
+                redirectLocation = redirectLocation,
+                redirectStorage = redirectStorage,
+                swapMouseButtons = swapMouseButtons,
+                desktopScaleFactor = scale,
+                gatewayId = gatewayId,
+                bypassGatewayForLocal = bypassGatewayForLocal,
+                credentialId = if (selectedCredentialId == "CUSTOM") "" else selectedCredentialId
             )
         )
     }
@@ -180,9 +278,20 @@ fun DeviceEditScreen(
                         verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16)
                     ) {
                         SectionHeader(stringResource(R.string.credentials_section))
+
+                        val credOptions = listOf("CUSTOM" to stringResource(R.string.credential_custom)) +
+                                appSettings.credentialProfiles.map { it.id to it.name }
+                        SDeckDropdown(
+                            label = stringResource(R.string.credential_saved_label),
+                            options = credOptions,
+                            selectedValue = if (selectedCredentialId.isEmpty()) "CUSTOM" else selectedCredentialId,
+                            onSelect = { selectedCredentialId = it },
+                            enabled = !isSaving
+                        )
+
                         SDeckTextField(
                             value = username,
-                            onValueChange = { username = it },
+                            onValueChange = { username = it; selectedCredentialId = "CUSTOM" },
                             label = stringResource(R.string.username),
                             mono = true,
                             singleLine = true,
@@ -190,7 +299,7 @@ fun DeviceEditScreen(
                         )
                         SDeckTextField(
                             value = password,
-                            onValueChange = { password = it },
+                            onValueChange = { password = it; selectedCredentialId = "CUSTOM" },
                             label = stringResource(R.string.password),
                             singleLine = true,
                             enabled = !isSaving,
@@ -206,9 +315,20 @@ fun DeviceEditScreen(
                                 )
                             }
                         )
-                        Text(
-                            stringResource(R.string.credentials_help),
-                            style = SDeckType.secondary.copy(color = SDeckTheme.colors.textSecondary)
+                        SDeckTextField(
+                            value = domain,
+                            onValueChange = { domain = it; selectedCredentialId = "CUSTOM" },
+                            label = stringResource(R.string.domain),
+                            mono = true,
+                            singleLine = true,
+                            enabled = !isSaving
+                        )
+
+                        SDeckToggleRow(
+                            label = stringResource(R.string.credential_save_toggle),
+                            checked = saveToCredentials,
+                            onCheckedChange = { saveToCredentials = it },
+                            enabled = !isSaving
                         )
                     }
                 }
@@ -219,16 +339,146 @@ fun DeviceEditScreen(
                         verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16)
                     ) {
                         SectionHeader(stringResource(R.string.display_section))
-                        Text(
-                            stringResource(R.string.resolution),
-                            style = SDeckType.secondary.copy(color = SDeckTheme.colors.textSecondary)
+
+                        val orientOptions = listOf(
+                            "GLOBAL" to stringResource(R.string.orientation_global),
+                            "LANDSCAPE" to stringResource(R.string.orientation_landscape),
+                            "PORTRAIT" to stringResource(R.string.orientation_portrait),
+                            "AUTO" to stringResource(R.string.orientation_auto)
                         )
-                        SegmentedControl(
-                            options = ResolutionOptions.map { it.first },
-                            selectedOption = ResolutionOptions[resolutionIndex].first,
-                            onOptionSelected = { selected -> 
-                                resolutionIndex = ResolutionOptions.indexOfFirst { it.first == selected }
+                        SDeckDropdown(
+                            label = stringResource(R.string.orientation_label),
+                            options = orientOptions,
+                            selectedValue = orientationOverride,
+                            onSelect = { orientationOverride = it },
+                            enabled = !isSaving
+                        )
+
+                        val allResolutionOptions = BuiltInResolutionOptions.map { it.first } +
+                                appSettings.customResolutionPresets.map { it.name } +
+                                listOf("Custom")
+                        SDeckDropdown(
+                            label = stringResource(R.string.resolution),
+                            options = allResolutionOptions.map { it to it },
+                            selectedValue = selectedResolution,
+                            onSelect = { selectedResolution = it },
+                            enabled = !isSaving
+                        )
+
+                        if (selectedResolution == "Custom") {
+                            Row(horizontalArrangement = Arrangement.spacedBy(SDeckSpace.s8)) {
+                                SDeckTextField(
+                                    value = customWidth,
+                                    onValueChange = { customWidth = it },
+                                    label = stringResource(R.string.resolution_width),
+                                    mono = true,
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    enabled = !isSaving,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                SDeckTextField(
+                                    value = customHeight,
+                                    onValueChange = { customHeight = it },
+                                    label = stringResource(R.string.resolution_height),
+                                    mono = true,
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    enabled = !isSaving,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                SDeckTextField(
+                                    value = desktopScaleFactor,
+                                    onValueChange = { desktopScaleFactor = it },
+                                    label = stringResource(R.string.resolution_scaling),
+                                    mono = true,
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    enabled = !isSaving,
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
+                        }
+                    }
+                }
+
+                Box(Modifier.clip(SDeckShape.card).background(SDeckTheme.colors.surface).border(SDeckShape.hairline, SDeckTheme.colors.border, SDeckShape.card)) {
+                    Column(
+                        Modifier.padding(SDeckSpace.s16),
+                        verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16)
+                    ) {
+                        SectionHeader(stringResource(R.string.gateway_section))
+
+                        val gatewayOptions = listOf("" to stringResource(R.string.gateway_none)) +
+                                appSettings.gatewayProfiles.map { it.id to it.name }
+                        SDeckDropdown(
+                            label = stringResource(R.string.gateway_label),
+                            options = gatewayOptions,
+                            selectedValue = gatewayId,
+                            onSelect = { gatewayId = it },
+                            enabled = !isSaving
+                        )
+
+                        if (gatewayId.isNotEmpty()) {
+                            SDeckToggleRow(
+                                label = stringResource(R.string.gateway_bypass_local),
+                                checked = bypassGatewayForLocal,
+                                onCheckedChange = { bypassGatewayForLocal = it },
+                                enabled = !isSaving
+                            )
+                        }
+                    }
+                }
+
+                Box(Modifier.clip(SDeckShape.card).background(SDeckTheme.colors.surface).border(SDeckShape.hairline, SDeckTheme.colors.border, SDeckShape.card)) {
+                    Column(
+                        Modifier.padding(SDeckSpace.s16),
+                        verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16)
+                    ) {
+                        SectionHeader(stringResource(R.string.redirection_section))
+
+                        val soundOptions = listOf(
+                            "LOCAL" to stringResource(R.string.sound_local),
+                            "REMOTE" to stringResource(R.string.sound_remote),
+                            "NONE" to stringResource(R.string.sound_none)
+                        )
+                        SDeckDropdown(
+                            label = stringResource(R.string.sound_label),
+                            options = soundOptions,
+                            selectedValue = soundMode,
+                            onSelect = { soundMode = it },
+                            enabled = !isSaving
+                        )
+
+                        SDeckToggleRow(
+                            label = stringResource(R.string.redirect_microphone),
+                            checked = redirectMicrophone,
+                            onCheckedChange = { redirectMicrophone = it },
+                            enabled = !isSaving
+                        )
+                        SDeckToggleRow(
+                            label = stringResource(R.string.redirect_camera),
+                            checked = redirectCamera,
+                            onCheckedChange = { redirectCamera = it },
+                            enabled = !isSaving
+                        )
+                        SDeckToggleRow(
+                            label = stringResource(R.string.redirect_storage),
+                            checked = redirectStorage,
+                            onCheckedChange = { redirectStorage = it },
+                            enabled = !isSaving
+                        )
+                        SDeckToggleRow(
+                            label = stringResource(R.string.redirect_clipboard),
+                            checked = clipboardSync,
+                            onCheckedChange = { clipboardSync = it },
+                            enabled = !isSaving
+                        )
+                        SDeckToggleRow(
+                            label = stringResource(R.string.redirect_location),
+                            checked = redirectLocation,
+                            onCheckedChange = { redirectLocation = it },
+                            enabled = !isSaving
                         )
                     }
                 }
@@ -238,15 +488,7 @@ fun DeviceEditScreen(
                         Modifier.padding(SDeckSpace.s16),
                         verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16)
                     ) {
-                        SectionHeader(stringResource(R.string.advanced_section))
-                        SDeckTextField(
-                            value = domain,
-                            onValueChange = { domain = it },
-                            label = stringResource(R.string.domain),
-                            mono = true,
-                            singleLine = true,
-                            enabled = !isSaving
-                        )
+                        SectionHeader(stringResource(R.string.server_options_section))
                         SDeckTextField(
                             value = rdpServerName,
                             onValueChange = { rdpServerName = it },
@@ -256,22 +498,20 @@ fun DeviceEditScreen(
                             singleLine = true,
                             enabled = !isSaving
                         )
-                        Text(
-                            stringResource(R.string.server_name_help),
-                            style = SDeckType.secondary.copy(color = SDeckTheme.colors.textSecondary)
+                        SDeckToggleRow(
+                            label = stringResource(R.string.session_option_admin),
+                            checked = adminMode,
+                            onCheckedChange = { adminMode = it },
+                            enabled = !isSaving
+                        )
+                        SDeckToggleRow(
+                            label = stringResource(R.string.swap_mouse_buttons),
+                            checked = swapMouseButtons,
+                            onCheckedChange = { swapMouseButtons = it },
+                            enabled = !isSaving
                         )
                     }
                 }
-
-                SessionOptionsGroup(
-                    clipboardSync = clipboardSync,
-                    onClipboardSyncChange = { clipboardSync = it },
-                    remoteAudio = remoteAudio,
-                    onRemoteAudioChange = { remoteAudio = it },
-                    adminMode = adminMode,
-                    onAdminModeChange = { adminMode = it },
-                    enabled = !isSaving
-                )
 
                 SDeckButton(
                     text = stringResource(if (isSaving) R.string.saving else R.string.save_connection),
@@ -310,43 +550,5 @@ private fun GlassEditHeader(title: String, onBack: () -> Unit, canGoBack: Boolea
             style = SDeckType.heading.copy(color = c.textPrimary),
             modifier = Modifier.weight(1f)
         )
-    }
-}
-
-@Composable
-private fun SessionOptionsGroup(
-    clipboardSync: Boolean,
-    onClipboardSyncChange: (Boolean) -> Unit,
-    remoteAudio: Boolean,
-    onRemoteAudioChange: (Boolean) -> Unit,
-    adminMode: Boolean,
-    onAdminModeChange: (Boolean) -> Unit,
-    enabled: Boolean
-) {
-    Box(Modifier.clip(SDeckShape.card).background(SDeckTheme.colors.surface).border(SDeckShape.hairline, SDeckTheme.colors.border, SDeckShape.card)) {
-        Column(
-            Modifier.padding(SDeckSpace.s16),
-            verticalArrangement = Arrangement.spacedBy(SDeckSpace.s12)
-        ) {
-            SectionHeader(stringResource(R.string.session_options_title))
-            SDeckToggleRow(
-                label = stringResource(R.string.session_option_clipboard),
-                checked = clipboardSync,
-                onCheckedChange = onClipboardSyncChange,
-                enabled = enabled
-            )
-            SDeckToggleRow(
-                label = stringResource(R.string.session_option_audio),
-                checked = remoteAudio,
-                onCheckedChange = onRemoteAudioChange,
-                enabled = enabled
-            )
-            SDeckToggleRow(
-                label = stringResource(R.string.session_option_admin),
-                checked = adminMode,
-                onCheckedChange = onAdminModeChange,
-                enabled = enabled
-            )
-        }
     }
 }
