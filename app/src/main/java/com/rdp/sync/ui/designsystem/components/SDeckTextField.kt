@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import androidx.compose.ui.graphics.lerp as lerpColor
 import com.rdp.sync.ui.designsystem.theme.SDeckTheme
 import com.rdp.sync.ui.designsystem.tokens.MonoFont
 import com.rdp.sync.ui.designsystem.tokens.SDeckMotion
@@ -97,7 +98,7 @@ fun SDeckTextField(
                     drawRoundRect(c.glassFill, cornerRadius = CornerRadius(r))
                     
                     val borderColor = if (errorText != null) c.danger
-                    else androidx.compose.ui.graphics.lerp(c.controlBorder, c.accent, borderProgress.value)
+                    else lerpColor(c.controlBorder, c.accent, borderProgress.value)
                     val borderWidth = lerp(1f, 1.5f, borderProgress.value)
                     val hw = borderWidth / 2f
                     

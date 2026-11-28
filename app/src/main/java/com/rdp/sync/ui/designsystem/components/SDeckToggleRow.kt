@@ -25,6 +25,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import com.rdp.sync.ui.designsystem.motion.pressFeedback
 import com.rdp.sync.ui.designsystem.theme.SDeckTheme
 import com.rdp.sync.ui.designsystem.tokens.SDeckMotion
@@ -92,7 +93,7 @@ private fun CustomSwitch(checked: Boolean, enabled: Boolean) {
                 )
                 
                 val thumbRadius = 10.dp.toPx()
-                val thumbX = androidx.compose.ui.util.lerp(
+                val thumbX = lerp(
                     thumbRadius + 4.dp.toPx(),
                     size.width - thumbRadius - 4.dp.toPx(),
                     progress.value
