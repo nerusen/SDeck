@@ -389,11 +389,8 @@ private fun AddDeviceFab(onClick: () -> Unit, modifier: Modifier = Modifier) {
         )
     }
 }
-            }
-        }
-    )
 
-    LaunchedEffect(Unit) {
+@Composable
         kotlinx.coroutines.delay(300)
         expanded = true
     }
