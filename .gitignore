@@ -10,6 +10,7 @@ local.properties
 .kotlin/
 .idea/
 *.iml
+.kilocode/
 
 # Native build outputs
 app/src/main/jni/rdpsync-connector/target/
