@@ -59,6 +59,7 @@ fun DeviceListScreen(
     uiState: UiState,
     onAddDevice: () -> Unit,
     onDeviceClick: (Long) -> Unit,
+    onConnectDevice: (Long) -> Unit = onDeviceClick,
     onSync: (SyncDirection) -> Unit,
     onSaveWebDavSettings: (String, String, String) -> Unit,
     onTestWebDavSettings: (String, String, String) -> Unit,
@@ -152,7 +153,7 @@ fun DeviceListScreen(
                                 HeroDeviceCard(
                                     device = hero!!,
                                     label = stringResource(R.string.device_hero_quick),
-                                    onConnect = { onDeviceClick(hero.id) },
+                                    onConnect = { onConnectDevice(hero.id) },
                                     onOpenDetail = { onDeviceClick(hero.id) },
                                     openLabel = stringResource(R.string.device_open_details),
                                 )
@@ -182,17 +183,10 @@ fun DeviceListScreen(
                                     onClick = {}
                                 )
                             } else {
-                                DeviceGlassCard(
+                                DevicePreviewCard(
                                     device = device.toCardUi(),
-                                    onOpenDetail = { onDeviceClick(device.id) },
-                                    openLabel = stringResource(R.string.device_open_details),
-                                    actions = {
-                                        SDeckIconButton(
-                                            icon = rememberVectorPainter(Icons.Default.Edit),
-                                            contentDescription = stringResource(R.string.edit),
-                                            onClick = { onDeviceClick(device.id) }
-                                        )
-                                    }
+                                    onConnect = { onConnectDevice(device.id) },
+                                    onOpenDetail = { onDeviceClick(device.id) }
                                 )
                             }
                         }

@@ -21,7 +21,18 @@ class Device(
     @ColumnInfo(defaultValue = "0") val sortOrder: Int = 0,
     @ColumnInfo(defaultValue = "1") val clipboardSync: Boolean = true,
     @ColumnInfo(defaultValue = "1") val remoteAudio: Boolean = true,
-    @ColumnInfo(defaultValue = "0") val adminMode: Boolean = false
+    @ColumnInfo(defaultValue = "0") val adminMode: Boolean = false,
+    @ColumnInfo(defaultValue = "GLOBAL") val orientationOverride: String = "GLOBAL",
+    @ColumnInfo(defaultValue = "LOCAL") val soundMode: String = "LOCAL",
+    @ColumnInfo(defaultValue = "0") val redirectMicrophone: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val redirectCamera: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val redirectLocation: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val redirectStorage: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val swapMouseButtons: Boolean = false,
+    @ColumnInfo(defaultValue = "100") val desktopScaleFactor: Int = 100,
+    @ColumnInfo(defaultValue = "") val gatewayId: String = "",
+    @ColumnInfo(defaultValue = "1") val bypassGatewayForLocal: Boolean = true,
+    @ColumnInfo(defaultValue = "") val credentialId: String = ""
 ) {
     /** Only in-memory state. Ciphertext never leaves the repository. */
     @Ignore var credentialUnavailable: Boolean = false
@@ -44,12 +55,25 @@ class Device(
         clipboardSync: Boolean = this.clipboardSync,
         remoteAudio: Boolean = this.remoteAudio,
         adminMode: Boolean = this.adminMode,
+        orientationOverride: String = this.orientationOverride,
+        soundMode: String = this.soundMode,
+        redirectMicrophone: Boolean = this.redirectMicrophone,
+        redirectCamera: Boolean = this.redirectCamera,
+        redirectLocation: Boolean = this.redirectLocation,
+        redirectStorage: Boolean = this.redirectStorage,
+        swapMouseButtons: Boolean = this.swapMouseButtons,
+        desktopScaleFactor: Int = this.desktopScaleFactor,
+        gatewayId: String = this.gatewayId,
+        bypassGatewayForLocal: Boolean = this.bypassGatewayForLocal,
+        credentialId: String = this.credentialId,
         credentialUnavailable: Boolean = this.credentialUnavailable,
         passwordProvided: Boolean = this.passwordProvided
     ): Device =
         Device(
             id, name, host, port, username, password, domain, rdpServerName,
-            width, height, passwordFormat, sortOrder, clipboardSync, remoteAudio, adminMode
+            width, height, passwordFormat, sortOrder, clipboardSync, remoteAudio, adminMode,
+            orientationOverride, soundMode, redirectMicrophone, redirectCamera, redirectLocation,
+            redirectStorage, swapMouseButtons, desktopScaleFactor, gatewayId, bypassGatewayForLocal, credentialId
         ).also {
             it.credentialUnavailable = credentialUnavailable
             it.passwordProvided = passwordProvided
@@ -63,11 +87,19 @@ class Device(
         domain == other.domain && rdpServerName == other.rdpServerName && width == other.width &&
         height == other.height && passwordFormat == other.passwordFormat && sortOrder == other.sortOrder &&
         clipboardSync == other.clipboardSync && remoteAudio == other.remoteAudio && adminMode == other.adminMode &&
+        orientationOverride == other.orientationOverride && soundMode == other.soundMode &&
+        redirectMicrophone == other.redirectMicrophone && redirectCamera == other.redirectCamera &&
+        redirectLocation == other.redirectLocation && redirectStorage == other.redirectStorage &&
+        swapMouseButtons == other.swapMouseButtons && desktopScaleFactor == other.desktopScaleFactor &&
+        gatewayId == other.gatewayId && bypassGatewayForLocal == other.bypassGatewayForLocal &&
+        credentialId == other.credentialId &&
         credentialUnavailable == other.credentialUnavailable && passwordProvided == other.passwordProvided
 
     override fun hashCode(): Int = arrayOf(
         id, name, host, port, username, password, domain, rdpServerName,
         width, height, passwordFormat, sortOrder, clipboardSync, remoteAudio, adminMode,
+        orientationOverride, soundMode, redirectMicrophone, redirectCamera, redirectLocation,
+        redirectStorage, swapMouseButtons, desktopScaleFactor, gatewayId, bypassGatewayForLocal, credentialId,
         credentialUnavailable, passwordProvided
     ).contentHashCode()
 }

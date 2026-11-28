@@ -46,6 +46,18 @@ fun AppNavigation() {
                 uiState = uiState,
                 onAddDevice = { navController.navigate("device_edit") },
                 onDeviceClick = { deviceId -> navController.navigate("device_detail/$deviceId") },
+                onConnectDevice = { deviceId -> 
+                    val device = uiState.devices.find { it.id == deviceId }
+                    if (device != null) {
+                        val endpoint = CertificateEndpoint.of(device.id, device.host, device.port, device.rdpServerName)
+                        sharedDriveGrant = if (endpoint != null && PhoneStorageAccess.shouldMountOnConnect(context)) {
+                            endpoint to SharedDriveMode.READ_WRITE
+                        } else {
+                            null
+                        }
+                        navController.navigate("rdp_connection/${device.id}")
+                    }
+                },
                 onSync = { direction -> viewModel.syncWebdav(direction) },
                 onSaveWebDavSettings = { url, username, password -> viewModel.saveWebDavSettings(url, username, password) },
                 onTestWebDavSettings = { url, username, password -> viewModel.testWebDavSettings(url, username, password) },

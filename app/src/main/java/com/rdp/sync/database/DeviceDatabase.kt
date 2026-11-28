@@ -13,7 +13,7 @@ import com.rdp.sync.data.SavedGatewayDao
 import com.rdp.sync.data.SavedCredential
 import com.rdp.sync.data.SavedCredentialDao
 
-@Database(entities = [Device::class, SavedGateway::class, SavedCredential::class], version = 6, exportSchema = false)
+@Database(entities = [Device::class, SavedGateway::class, SavedCredential::class], version = 7, exportSchema = false)
 abstract class DeviceDatabase : RoomDatabase() {
     abstract fun deviceDao(): DeviceDao
     abstract fun savedGatewayDao(): SavedGatewayDao
@@ -75,13 +75,29 @@ abstract class DeviceDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE devices ADD COLUMN orientationOverride TEXT NOT NULL DEFAULT 'GLOBAL'")
+                db.execSQL("ALTER TABLE devices ADD COLUMN soundMode TEXT NOT NULL DEFAULT 'LOCAL'")
+                db.execSQL("ALTER TABLE devices ADD COLUMN redirectMicrophone INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE devices ADD COLUMN redirectCamera INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE devices ADD COLUMN redirectLocation INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE devices ADD COLUMN redirectStorage INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE devices ADD COLUMN swapMouseButtons INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE devices ADD COLUMN desktopScaleFactor INTEGER NOT NULL DEFAULT 100")
+                db.execSQL("ALTER TABLE devices ADD COLUMN gatewayId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE devices ADD COLUMN bypassGatewayForLocal INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE devices ADD COLUMN credentialId TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getDatabase(context: Context): DeviceDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
                     context.applicationContext,
                     DeviceDatabase::class.java,
                     "device_database"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .build()
                 INSTANCE = instance
                 instance
