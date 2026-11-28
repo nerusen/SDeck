@@ -84,13 +84,23 @@ private fun CustomSwitch(checked: Boolean, enabled: Boolean) {
     Box(
         Modifier
             .size(width = 48.dp, height = 28.dp)
-            .clip(SDeckShape.pill)
             .drawBehind {
-                val trackColor = if (checked) c.accentSolid else c.glassFillRaised
+                val trackColor = if (checked) c.accent else c.glassFillRaised
+                val trackAlpha = if (enabled) 1f else 0.5f
                 drawRoundRect(
-                    color = if (enabled) trackColor else trackColor.copy(alpha = 0.5f),
-                    cornerRadius = CornerRadius(size.height / 2f)
+                    color = trackColor.copy(alpha = trackAlpha),
+                    cornerRadius = CornerRadius(size.height / 2f),
+                    size = size
                 )
+                
+                if (!checked && enabled) {
+                    drawRoundRect(
+                        color = c.controlBorder,
+                        cornerRadius = CornerRadius(size.height / 2f),
+                        size = size,
+                        style = Stroke(width = 1.dp.toPx())
+                    )
+                }
                 
                 val thumbRadius = 10.dp.toPx()
                 val thumbX = lerp(

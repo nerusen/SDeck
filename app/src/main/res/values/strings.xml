@@ -16,6 +16,14 @@
     <string name="profiles_count">%1$d connections</string>
     <string name="add_device">Add connection</string>
     <string name="edit_device">Edit connection</string>
+    <string name="device_hero_quick">QUICK CONNECT</string>
+    <string name="action_connect">Connect</string>
+    <string name="device_list_all_devices">All devices</string>
+    <string name="device_chip_nla">NLA</string>
+    <string name="device_chip_admin">Admin</string>
+    <string name="device_open_details">Open connection details</string>
+    <string name="device_list_search">Search</string>
+    <string name="device_list_search_hint">Search devices or host…</string>
     <string name="reorder_devices">Reorder connections</string>
     <string name="reorder_done">Finish reordering</string>
     <string name="reorder_hint">Adjust connection order using up, down, or pin to top.</string>

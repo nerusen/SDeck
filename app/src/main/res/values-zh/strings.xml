@@ -15,6 +15,14 @@
     <string name="profiles_count">%1$d 个连接</string>
     <string name="add_device">添加设备</string>
     <string name="edit_device">编辑设备</string>
+    <string name="device_hero_quick">快速连接</string>
+    <string name="action_connect">连接</string>
+    <string name="device_list_all_devices">全部设备</string>
+    <string name="device_chip_nla">NLA</string>
+    <string name="device_chip_admin">管理员</string>
+    <string name="device_open_details">打开连接详情</string>
+    <string name="device_list_search">搜索</string>
+    <string name="device_list_search_hint">搜索设备或主机…</string>
     <string name="reorder_devices">排列设备顺序</string>
     <string name="reorder_done">完成排序</string>
     <string name="reorder_hint">点击置顶、上移或下移即可自主调整设备排列顺序。</string>

@@ -1,6 +1,7 @@
 package com.rdp.sync.ui.designsystem.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -22,7 +23,7 @@ import com.rdp.sync.ui.designsystem.tokens.SDeckShape
 import com.rdp.sync.ui.designsystem.tokens.SDeckSpace
 import com.rdp.sync.ui.designsystem.tokens.SDeckType
 
-enum class SDeckButtonVariant { Default, OnAccent }
+enum class SDeckButtonVariant { Default, OnAccent, Danger }
 
 @Composable
 fun SDeckButton(
@@ -38,13 +39,19 @@ fun SDeckButton(
     val (fill, textColor) = when (variant) {
         SDeckButtonVariant.Default -> c.accentSolid to c.onAccentSolid
         SDeckButtonVariant.OnAccent -> c.onAccentSolid to c.accentSolid
+        SDeckButtonVariant.Danger -> c.glassFillRaised to c.danger
     }
+    val borderBrush = if (variant == SDeckButtonVariant.Danger) c.danger else null
     Box(
         modifier
             .defaultMinSize(minHeight = 48.dp)
             .pressFeedback(interaction, enabled = enabled)
             .clip(SDeckShape.control)
             .background(if (enabled) fill else fill.copy(alpha = 0.5f))
+            .then(
+                if (borderBrush != null) Modifier.border(SDeckShape.hairline, borderBrush, SDeckShape.control)
+                else Modifier
+            )
             .layerClickable(onClick = onClick, interactionSource = interaction)
             .padding(contentPadding),
         contentAlignment = Alignment.Center,

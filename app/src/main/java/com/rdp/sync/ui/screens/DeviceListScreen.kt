@@ -52,7 +52,7 @@ private fun Device.toCardUi() = DeviceCardUi(
     admin = false,
 )
 
-private val HeaderHeight = 72.dp
+private val HeaderHeight = 136.dp
 
 @Composable
 fun DeviceListScreen(
@@ -140,11 +140,11 @@ fun DeviceListScreen(
                     LazyColumn(
                         contentPadding = PaddingValues(
                             start = safe.calculateStartPadding(dir) + SDeckSpace.s16,
-                            top = safe.calculateTopPadding() + HeaderHeight,
+                            top = SDeckSpace.s16,
                             end = safe.calculateEndPadding(dir) + SDeckSpace.s16,
                             bottom = safe.calculateBottomPadding() + 72.dp + SDeckSpace.s32,
                         ),
-                        verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16),
+                        verticalArrangement = Arrangement.spacedBy(SDeckSpace.s14),
                     ) {
                         if (showHero) {
                             item(key = "hero") {
@@ -159,7 +159,11 @@ fun DeviceListScreen(
                         }
                         if (showHero && rest.isNotEmpty()) {
                             item(key = "all-header") {
-                                SectionHeader(stringResource(R.string.device_list_all_devices))
+                                Text(
+                                    stringResource(R.string.device_list_all_devices),
+                                    style = SDeckType.heading.copy(color = SDeckTheme.colors.textPrimary),
+                                    modifier = Modifier.padding(top = SDeckSpace.s8)
+                                )
                             }
                         }
                         items(rest, key = { it.id }) { device ->
@@ -192,7 +196,10 @@ fun DeviceListScreen(
                             }
                         }
                         item(key = "hint") {
-                            ProductNotice(stringResource(R.string.sync_hint))
+                            ProductNotice(
+                                stringResource(R.string.sync_hint),
+                                modifier = Modifier.padding(top = SDeckSpace.s16)
+                            )
                         }
                     }
                 }
@@ -271,6 +278,7 @@ private fun GlassHeader(
             .fillMaxWidth()
             .background(c.glassFill)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .height(HeaderHeight)
             .padding(horizontal = SDeckSpace.s16, vertical = SDeckSpace.s12),
         verticalArrangement = Arrangement.spacedBy(SDeckSpace.s12)
     ) {
@@ -314,7 +322,7 @@ private fun GlassHeader(
             SDeckTextField(
                 value = searchQuery,
                 onValueChange = onSearchChange,
-                label = stringResource(R.string.device_list_search),
+                label = "",
                 placeholder = stringResource(R.string.device_list_search_hint),
                 singleLine = true,
             )

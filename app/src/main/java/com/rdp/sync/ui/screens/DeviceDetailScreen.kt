@@ -7,7 +7,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -16,12 +15,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -35,6 +33,7 @@ import com.rdp.sync.ui.designsystem.components.*
 import com.rdp.sync.ui.designsystem.glass.AmbientBackdrop
 import com.rdp.sync.ui.designsystem.glass.GlassSurface
 import com.rdp.sync.ui.designsystem.theme.SDeckTheme
+import com.rdp.sync.ui.designsystem.tokens.SDeckShape
 import com.rdp.sync.ui.designsystem.tokens.SDeckSpace
 import com.rdp.sync.ui.designsystem.tokens.SDeckType
 
@@ -55,7 +54,7 @@ fun DeviceDetailScreen(
     var confirmDelete by remember { mutableStateOf(false) }
 
     val registryOwner = LocalActivityResultRegistryOwner.current
-    val legacyPermissionLauncher = if (registryOwner != null) {
+    val legacyPermissionLauncher = if (registryOwner != null && Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
         rememberLauncherForActivityResult(
             contract = ActivityResultContracts.RequestMultiplePermissions()
         ) { results ->
@@ -137,7 +136,16 @@ fun DeviceDetailScreen(
                         Modifier.padding(SDeckSpace.s16),
                         verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16)
                     ) {
-                        DeviceOsBadge(DeviceOsKind.Unknown, onAccent = false, modifier = Modifier.align(Alignment.CenterHorizontally))
+                        Box(
+                            Modifier
+                                .size(44.dp)
+                                .clip(SDeckShape.control)
+                                .background(c.glassFillRaised)
+                                .align(Alignment.CenterHorizontally),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            DeviceOsBadge(DeviceOsKind.Unknown, onAccent = false, modifier = Modifier.size(24.dp))
+                        }
                         
                         Text(
                             device.name,
@@ -230,29 +238,10 @@ fun DeviceDetailScreen(
                     }
                 }
 
-                GlassSurface {
-                    Row(
-                        Modifier.padding(SDeckSpace.s16),
-                        horizontalArrangement = Arrangement.spacedBy(SDeckSpace.s12),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Default.Security,
-                            contentDescription = null,
-                            tint = c.accent,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            stringResource(R.string.connection_security),
-                            style = SDeckType.secondary.copy(color = c.textSecondary)
-                        )
-                    }
-                }
-
                 SDeckButton(
                     text = stringResource(R.string.delete_confirm),
                     onClick = { confirmDelete = true },
-                    variant = SDeckButtonVariant.Default,
+                    variant = SDeckButtonVariant.Danger,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -260,6 +249,8 @@ fun DeviceDetailScreen(
             Box(
                 Modifier
                     .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .background(c.canvas)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
                     .padding(SDeckSpace.s16)
             ) {
