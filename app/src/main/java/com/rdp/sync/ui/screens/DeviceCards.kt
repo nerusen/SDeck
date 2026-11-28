@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.dp
 import com.rdp.sync.R
 import com.rdp.sync.ui.designsystem.components.SDeckButton
 import com.rdp.sync.ui.designsystem.components.SDeckButtonVariant
-import com.rdp.sync.ui.designsystem.components.layerClickable
+import com.rdp.sync.ui.designsystem.motion.layerClickable
 import com.rdp.sync.ui.designsystem.glass.GlassSurface
 import com.rdp.sync.ui.designsystem.motion.pressFeedback
 import com.rdp.sync.ui.designsystem.theme.SDeckTheme

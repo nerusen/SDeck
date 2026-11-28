@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -181,7 +182,7 @@ fun DeviceListScreen(
                                     openLabel = stringResource(R.string.device_open_details),
                                     actions = {
                                         SDeckIconButton(
-                                            icon = Icons.Default.Edit,
+                                            icon = rememberVectorPainter(Icons.Default.Edit),
                                             contentDescription = stringResource(R.string.edit),
                                             onClick = { onDeviceClick(device.id) }
                                         )
@@ -284,13 +285,13 @@ private fun GlassHeader(
             Row(horizontalArrangement = Arrangement.spacedBy(SDeckSpace.s8)) {
                 if (showReorder) {
                     SDeckIconButton(
-                        icon = if (reorderMode) Icons.Default.Check else Icons.Default.SwapVert,
+                        icon = rememberVectorPainter(if (reorderMode) Icons.Default.Check else Icons.Default.SwapVert),
                         contentDescription = stringResource(if (reorderMode) R.string.reorder_done else R.string.reorder_devices),
                         onClick = onToggleReorder
                     )
                 }
                 SDeckIconButton(
-                    icon = Icons.Default.CloudSync,
+                    icon = rememberVectorPainter(Icons.Default.CloudSync),
                     contentDescription = syncDescription,
                     onClick = onSyncClick,
                     enabled = webDavLoaded && !isSyncing,
@@ -300,7 +301,7 @@ private fun GlassHeader(
                     }
                 )
                 SDeckIconButton(
-                    icon = Icons.Default.Settings,
+                    icon = rememberVectorPainter(Icons.Default.Settings),
                     contentDescription = stringResource(R.string.settings),
                     onClick = onSettingsClick,
                     enabled = webDavLoaded
@@ -346,7 +347,7 @@ private fun EmptyState(onAddDevice: () -> Unit) {
             SDeckButton(
                 text = stringResource(R.string.add_device),
                 onClick = onAddDevice,
-                variant = SDeckButtonVariant.Primary,
+                variant = SDeckButtonVariant.Default,
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -367,10 +368,9 @@ private fun AddDeviceFab(onClick: () -> Unit, modifier: Modifier = Modifier) {
         modifier = modifier,
         collapsedContent = {
             SDeckIconButton(
-                icon = Icons.Default.Add,
+                icon = rememberVectorPainter(Icons.Default.Add),
                 contentDescription = stringResource(R.string.add_device),
-                onClick = onClick,
-                tint = c.onAccentSolid
+                onClick = onClick
             )
         },
         expandedContent = {
@@ -426,19 +426,19 @@ private fun OldDeviceCard(
                 if (reorderMode) {
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         SDeckIconButton(
-                            icon = Icons.Default.VerticalAlignTop,
+                            icon = rememberVectorPainter(Icons.Default.VerticalAlignTop),
                             contentDescription = stringResource(R.string.reorder_pin_top, device.name),
                             onClick = onPinTop,
                             enabled = canMoveUp
                         )
                         SDeckIconButton(
-                            icon = Icons.Default.KeyboardArrowUp,
+                            icon = rememberVectorPainter(Icons.Default.KeyboardArrowUp),
                             contentDescription = stringResource(R.string.reorder_move_up, device.name),
                             onClick = onMoveUp,
                             enabled = canMoveUp
                         )
                         SDeckIconButton(
-                            icon = Icons.Default.KeyboardArrowDown,
+                            icon = rememberVectorPainter(Icons.Default.KeyboardArrowDown),
                             contentDescription = stringResource(R.string.reorder_move_down, device.name),
                             onClick = onMoveDown,
                             enabled = canMoveDown

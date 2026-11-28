@@ -15,7 +15,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -186,19 +188,14 @@ fun DeviceDetailScreen(
                         ) {
                             SDeckToggleRow(
                                 label = stringResource(R.string.phone_storage_share_title),
-                                description = stringResource(
-                                    if (activeMountReady) R.string.phone_storage_share_ready
-                                    else R.string.phone_storage_share_desc
-                                ),
                                 checked = activeMountReady,
-                                onCheckedChange = ::togglePhoneStorage,
-                                icon = Icons.Default.FolderShared
+                                onCheckedChange = ::togglePhoneStorage
                             )
                             if (!hasFileAccess && shareEnabled) {
                                 SDeckButton(
                                     text = stringResource(R.string.phone_storage_grant_action),
                                     onClick = { togglePhoneStorage(true) },
-                                    variant = SDeckButtonVariant.Secondary,
+                                    variant = SDeckButtonVariant.Default,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
@@ -253,8 +250,7 @@ fun DeviceDetailScreen(
                 SDeckButton(
                     text = stringResource(R.string.delete_confirm),
                     onClick = { confirmDelete = true },
-                    variant = SDeckButtonVariant.Danger,
-                    icon = Icons.Default.DeleteOutline,
+                    variant = SDeckButtonVariant.Default,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -268,8 +264,7 @@ fun DeviceDetailScreen(
                 SDeckButton(
                     text = stringResource(if (device.credentialUnavailable) R.string.edit_device else R.string.connect),
                     onClick = if (device.credentialUnavailable) onEdit else onConnect,
-                    variant = SDeckButtonVariant.Primary,
-                    icon = if (device.credentialUnavailable) Icons.Default.Edit else Icons.Default.PlayArrow,
+                    variant = SDeckButtonVariant.Default,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -320,7 +315,7 @@ private fun DetailHeader(title: String, onBack: () -> Unit, onEdit: () -> Unit) 
             verticalAlignment = Alignment.CenterVertically
         ) {
             SDeckIconButton(
-                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                icon = rememberVectorPainter(Icons.AutoMirrored.Filled.ArrowBack),
                 contentDescription = stringResource(R.string.back),
                 onClick = onBack
             )
@@ -330,7 +325,7 @@ private fun DetailHeader(title: String, onBack: () -> Unit, onEdit: () -> Unit) 
             )
         }
         SDeckIconButton(
-            icon = Icons.Default.Edit,
+            icon = rememberVectorPainter(Icons.Default.Edit),
             contentDescription = stringResource(R.string.edit),
             onClick = onEdit
         )
@@ -357,20 +352,5 @@ private fun DetailRow(label: String, value: String) {
 
 @Composable
 fun MetricText(value: String, unit: String?, modifier: Modifier = Modifier, large: Boolean = true) {
-    val c = SDeckTheme.colors
-    val main = if (large) SDeckType.metricLarge else SDeckType.metricMedium
-    Text(
-        text = androidx.compose.ui.text.buildAnnotatedString {
-            append(value)
-            if (unit != null) {
-                withStyle(androidx.compose.ui.text.SpanStyle(fontSize = main.fontSize * 0.5f, color = c.textSecondary)) {
-                    append(" ")
-                    append(unit)
-                }
-            }
-        },
-        style = main.copy(color = c.textPrimary),
-        maxLines = 1,
-        modifier = modifier,
-    )
+    com.rdp.sync.ui.designsystem.components.MetricText(value, unit, modifier, large)
 }

@@ -13,7 +13,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.dp
@@ -180,7 +182,7 @@ fun DeviceEditScreen(
                             visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                             trailing = {
                                 SDeckIconButton(
-                                    icon = if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    icon = rememberVectorPainter(if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility),
                                     contentDescription = stringResource(
                                         if (showPassword) R.string.hide_password else R.string.show_password
                                     ),
@@ -207,9 +209,10 @@ fun DeviceEditScreen(
                         )
                         SegmentedControl(
                             options = ResolutionOptions.map { it.first },
-                            selectedIndex = resolutionIndex,
-                            onSelectionChange = { resolutionIndex = it },
-                            enabled = !isSaving
+                            selectedOption = ResolutionOptions[resolutionIndex].first,
+                            onOptionSelected = { selected -> 
+                                resolutionIndex = ResolutionOptions.indexOfFirst { it.first == selected }
+                            }
                         )
                     }
                 }
@@ -250,7 +253,7 @@ fun DeviceEditScreen(
                     text = stringResource(if (isSaving) R.string.saving else R.string.save_connection),
                     onClick = ::save,
                     enabled = canSave,
-                    variant = SDeckButtonVariant.Primary,
+                    variant = SDeckButtonVariant.Default,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -273,7 +276,7 @@ private fun GlassEditHeader(title: String, onBack: () -> Unit, canGoBack: Boolea
         horizontalArrangement = Arrangement.spacedBy(SDeckSpace.s8)
     ) {
         SDeckIconButton(
-            icon = Icons.AutoMirrored.Filled.ArrowBack,
+            icon = rememberVectorPainter(Icons.AutoMirrored.Filled.ArrowBack),
             contentDescription = stringResource(R.string.back),
             onClick = onBack,
             enabled = canGoBack
@@ -299,27 +302,24 @@ private fun SessionOptionsGroup() {
                 stringResource(R.string.session_options_unavailable),
                 style = SDeckType.secondary.copy(color = c.textTertiary)
             )
-            SDeckToggleRow(
-                label = stringResource(R.string.session_option_audio),
-                description = stringResource(R.string.session_option_audio_desc),
-                checked = false,
-                onCheckedChange = null,
-                enabled = false
-            )
-            SDeckToggleRow(
-                label = stringResource(R.string.session_option_clipboard),
-                description = stringResource(R.string.session_option_clipboard_desc),
-                checked = false,
-                onCheckedChange = null,
-                enabled = false
-            )
-            SDeckToggleRow(
-                label = stringResource(R.string.session_option_admin),
-                description = stringResource(R.string.session_option_admin_desc),
-                checked = false,
-                onCheckedChange = null,
-                enabled = false
-            )
+                            SDeckToggleRow(
+                                label = stringResource(R.string.session_option_audio),
+                                checked = false,
+                                onCheckedChange = {},
+                                enabled = false
+                            )
+                            SDeckToggleRow(
+                                label = stringResource(R.string.session_option_clipboard),
+                                checked = false,
+                                onCheckedChange = {},
+                                enabled = false
+                            )
+                            SDeckToggleRow(
+                                label = stringResource(R.string.session_option_admin),
+                                checked = false,
+                                onCheckedChange = {},
+                                enabled = false
+                            )
         }
     }
 }
