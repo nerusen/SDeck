@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.dp
 import com.rdp.sync.R
 import com.rdp.sync.data.AppSettingsStore
 import com.rdp.sync.data.AppThemeMode
-import com.rdp.sync.ui.components.SectionHeader
+import com.rdp.sync.ui.designsystem.components.SectionHeader
 import com.rdp.sync.ui.designsystem.components.SDeckIconButton
 import com.rdp.sync.ui.designsystem.components.SDeckToggleRow
 import com.rdp.sync.ui.designsystem.theme.SDeckTheme
