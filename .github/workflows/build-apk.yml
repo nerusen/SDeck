@@ -149,6 +149,20 @@ jobs:
             exit 1
           fi
 
+      - name: Verify APK signature and manifest
+        run: |
+          APK_PATH="${{ env.APK_FILE }}"
+          
+          echo "=== Verifying APK signature ==="
+          $ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --print-certs "$APK_PATH"
+          
+          echo ""
+          echo "=== Validating APK manifest ==="
+          $ANDROID_HOME/build-tools/35.0.0/aapt2 dump badging "$APK_PATH" | head -n 20
+          
+          echo ""
+          echo "✅ APK signature and manifest valid" >> $GITHUB_STEP_SUMMARY
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
