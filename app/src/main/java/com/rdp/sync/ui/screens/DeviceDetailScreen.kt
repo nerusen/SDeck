@@ -106,7 +106,7 @@ fun DeviceDetailScreen(
 
     val activeMountReady = shareEnabled && hasFileAccess
 
-    AmbientBackdrop {
+    Box(Modifier.fillMaxSize().background(SDeckTheme.colors.canvas)) {
         val safe = WindowInsets.safeDrawing.asPaddingValues()
         val dir = LocalLayoutDirection.current
         val c = SDeckTheme.colors
@@ -130,7 +130,7 @@ fun DeviceDetailScreen(
                     ),
                 verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16)
             ) {
-                GlassSurface {
+                Box(Modifier.clip(SDeckShape.card).background(SDeckTheme.colors.surface).border(SDeckShape.hairline, SDeckTheme.colors.border, SDeckShape.card)) {
                     Column(
                         Modifier.padding(SDeckSpace.s16),
                         verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16)
@@ -172,7 +172,7 @@ fun DeviceDetailScreen(
                 }
 
                 if (device.credentialUnavailable) {
-                    GlassSurface {
+                    Box(Modifier.clip(SDeckShape.card).background(SDeckTheme.colors.surface).border(SDeckShape.hairline, SDeckTheme.colors.border, SDeckShape.card)) {
                         Row(
                             Modifier.padding(SDeckSpace.s16),
                             horizontalArrangement = Arrangement.spacedBy(SDeckSpace.s12),
@@ -195,7 +195,7 @@ fun DeviceDetailScreen(
                 }
 
                 if (!device.credentialUnavailable) {
-                    GlassSurface(raised = true) {
+                    Box(Modifier.clip(SDeckShape.card).background(SDeckTheme.colors.surfaceElevated).border(SDeckShape.hairline, SDeckTheme.colors.border, SDeckShape.card)) {
                         Column(
                             Modifier.padding(SDeckSpace.s16),
                             verticalArrangement = Arrangement.spacedBy(SDeckSpace.s12)
@@ -217,7 +217,7 @@ fun DeviceDetailScreen(
                     }
                 }
 
-                GlassSurface {
+                Box(Modifier.clip(SDeckShape.card).background(SDeckTheme.colors.surface).border(SDeckShape.hairline, SDeckTheme.colors.border, SDeckShape.card)) {
                     Column(
                         Modifier.padding(SDeckSpace.s16),
                         verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16)

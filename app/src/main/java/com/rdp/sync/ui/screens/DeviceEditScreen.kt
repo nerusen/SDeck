@@ -85,7 +85,7 @@ fun DeviceEditScreen(
 
     BackHandler(enabled = isSaving) {}
 
-    AmbientBackdrop {
+    Box(Modifier.fillMaxSize().background(SDeckTheme.colors.canvas)) {
         val safe = WindowInsets.safeDrawing.asPaddingValues()
         val dir = LocalLayoutDirection.current
 
@@ -121,7 +121,7 @@ fun DeviceEditScreen(
                     )
                 }
 
-                GlassSurface {
+                Box(Modifier.clip(SDeckShape.card).background(SDeckTheme.colors.surface).border(SDeckShape.hairline, SDeckTheme.colors.border, SDeckShape.card)) {
                     Column(
                         Modifier.padding(SDeckSpace.s16),
                         verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16)
@@ -164,7 +164,7 @@ fun DeviceEditScreen(
                     }
                 }
 
-                GlassSurface {
+                Box(Modifier.clip(SDeckShape.card).background(SDeckTheme.colors.surface).border(SDeckShape.hairline, SDeckTheme.colors.border, SDeckShape.card)) {
                     Column(
                         Modifier.padding(SDeckSpace.s16),
                         verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16)
@@ -203,7 +203,7 @@ fun DeviceEditScreen(
                     }
                 }
 
-                GlassSurface {
+                Box(Modifier.clip(SDeckShape.card).background(SDeckTheme.colors.surface).border(SDeckShape.hairline, SDeckTheme.colors.border, SDeckShape.card)) {
                     Column(
                         Modifier.padding(SDeckSpace.s16),
                         verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16)
@@ -223,7 +223,7 @@ fun DeviceEditScreen(
                     }
                 }
 
-                GlassSurface {
+                Box(Modifier.clip(SDeckShape.card).background(SDeckTheme.colors.surface).border(SDeckShape.hairline, SDeckTheme.colors.border, SDeckShape.card)) {
                     Column(
                         Modifier.padding(SDeckSpace.s16),
                         verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16)
@@ -298,7 +298,7 @@ private fun GlassEditHeader(title: String, onBack: () -> Unit, canGoBack: Boolea
 @Composable
 private fun SessionOptionsGroup() {
     val c = SDeckTheme.colors
-    GlassSurface {
+    Box(Modifier.clip(SDeckShape.card).background(SDeckTheme.colors.surface).border(SDeckShape.hairline, SDeckTheme.colors.border, SDeckShape.card)) {
         Column(
             Modifier.padding(SDeckSpace.s16),
             verticalArrangement = Arrangement.spacedBy(SDeckSpace.s12)

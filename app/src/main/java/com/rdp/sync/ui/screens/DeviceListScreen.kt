@@ -102,7 +102,7 @@ fun DeviceListScreen(
     }
 
     Box {
-        AmbientBackdrop {
+        Box(Modifier.fillMaxSize().background(SDeckTheme.colors.canvas)) {
             val safe = WindowInsets.safeDrawing.asPaddingValues()
             val dir = LocalLayoutDirection.current
 
@@ -342,7 +342,7 @@ private fun GlassHeader(
 @Composable
 private fun EmptyState(onAddDevice: () -> Unit) {
     val c = SDeckTheme.colors
-    GlassSurface {
+    Box(Modifier.clip(SDeckShape.card).background(SDeckTheme.colors.surface).border(SDeckShape.hairline, SDeckTheme.colors.border, SDeckShape.card)) {
         Column(
             Modifier.padding(SDeckSpace.s24),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -413,7 +413,7 @@ private fun OldDeviceCard(
     onClick: () -> Unit
 ) {
     val c = SDeckTheme.colors
-    GlassSurface {
+    Box(Modifier.clip(SDeckShape.card).background(SDeckTheme.colors.surface).border(SDeckShape.hairline, SDeckTheme.colors.border, SDeckShape.card)) {
         Column(Modifier.padding(SDeckSpace.s16), verticalArrangement = Arrangement.spacedBy(SDeckSpace.s12)) {
             Row(horizontalArrangement = Arrangement.spacedBy(SDeckSpace.s12), verticalAlignment = Alignment.CenterVertically) {
                 Box(
