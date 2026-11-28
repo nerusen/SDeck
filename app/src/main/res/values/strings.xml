@@ -235,15 +235,6 @@ RDP passwords are not sent and the legacy cloud file is untouched. Import preser
     <string name="phone_storage_share_desc">Enable and grant Android file access so the remote computer can directly read and write Download, DCIM, Documents, and phone folders</string>
     <string name="phone_storage_grant_action">Grant file access</string>
     <string name="phone_storage_permission_needed">Grant All Files Access in Android Settings first, then tap Enable &amp; reconnect again.</string>
-    <string name="device_hero_quick">Quick connect</string>
-    <string name="device_hero_recent">Recent</string>
-    <string name="device_list_all_devices">All devices</string>
-    <string name="device_open_details">Open details</string>
-    <string name="device_list_search">Search connections</string>
-    <string name="device_list_search_hint">Name or host</string>
-    <string name="device_chip_nla">NLA</string>
-    <string name="device_chip_admin">Admin</string>
-    <string name="action_connect">Connect</string>
     <string name="display_section">Display</string>
     <string name="session_options_title">Session options</string>
     <string name="session_options_unavailable">Advanced options coming soon</string>
