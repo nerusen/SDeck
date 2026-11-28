@@ -21,3 +21,6 @@
 # Coroutines
 -keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
 -keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
+
+# Native JNI methods
+-keepclasseswithmembernames class * { native <methods>; }
