@@ -338,7 +338,7 @@ private fun GlassHeader(
                     {
                         SDeckIconButton(
                             icon = rememberVectorPainter(Icons.Default.Close),
-                            contentDescription = stringResource(R.string.clear),
+                            contentDescription = stringResource(R.string.close),
                             onClick = { onSearchChange("") }
                         )
                     }
