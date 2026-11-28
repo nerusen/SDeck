@@ -391,12 +391,6 @@ private fun AddDeviceFab(onClick: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 @Composable
-        kotlinx.coroutines.delay(300)
-        expanded = true
-    }
-}
-
-@Composable
 @Deprecated("Retained for reorder mode only")
 private fun OldDeviceCard(
     device: Device,
