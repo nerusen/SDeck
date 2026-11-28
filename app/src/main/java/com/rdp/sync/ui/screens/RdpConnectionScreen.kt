@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.PopupProperties
 import com.rdp.sync.data.Device
+import com.rdp.sync.data.SessionPreviewStore
 import com.rdp.sync.display.DisplayQuality
 import com.rdp.sync.display.ResolutionMode
 import com.rdp.sync.display.SessionDisplaySettings
@@ -364,6 +365,11 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     } else null
 
     fun exitSession() {
+        desktopView?.getCurrentFrameBitmap()?.let { frame ->
+            uiScope.launch(Dispatchers.IO) {
+                SessionPreviewStore.saveSessionSnapshot(context, device.id, frame)
+            }
+        }
         attemptDriveGrant.requestRevocation()
         transferController?.close()
         transferController = null

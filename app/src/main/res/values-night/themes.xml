@@ -2,6 +2,6 @@
 <resources>
     <style name="Theme.SDeck" parent="android:Theme.Material.NoActionBar">
         <item name="android:statusBarColor">#00000000</item>
-        <item name="android:windowBackground">#FF060A17</item>
+        <item name="android:windowBackground">#FF000000</item>
     </style>
 </resources>

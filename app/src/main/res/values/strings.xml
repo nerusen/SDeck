@@ -22,6 +22,13 @@
     <string name="device_chip_nla">NLA</string>
     <string name="device_chip_admin">Admin</string>
     <string name="device_open_details">Open connection details</string>
+    <string name="device_details">Details</string>
+    <string name="no_session_preview">No session preview</string>
+    <string name="ready_to_connect">Ready to connect</string>
+    <string name="used_moments_ago">Used moments ago</string>
+    <string name="used_hours_ago">Used %1$d hours ago</string>
+    <string name="used_yesterday">Used yesterday</string>
+    <string name="used_days_ago">Used %1$d days ago</string>
     <string name="device_list_search">Search</string>
     <string name="device_list_search_hint">Search devices or host…</string>
     <string name="reorder_devices">Reorder connections</string>

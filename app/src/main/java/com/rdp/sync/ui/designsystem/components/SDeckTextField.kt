@@ -90,17 +90,18 @@ fun SDeckTextField(
             onValueChange = onValueChange,
             modifier = Modifier
                 .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
                 .onFocusChanged { state ->
                     if (!state.isFocused && onBlur != null) onBlur()
                 }
+                .clip(SDeckShape.control)
+                .background(c.surface)
                 .drawBehind {
-                    val r = SDeckShape.controlRadius.toPx()
-                    drawRoundRect(c.glassFill, cornerRadius = CornerRadius(r))
-                    
                     val borderColor = if (errorText != null) c.danger
-                    else lerpColor(c.controlBorder, c.accent, borderProgress.value)
-                    val borderWidth = lerp(1f, 1.5f, borderProgress.value)
+                    else if (isFocused) c.borderFocused else c.border
+                    val borderWidth = 1f
                     val hw = borderWidth / 2f
+                    val r = SDeckShape.controlRadius.toPx()
                     
                     drawRoundRect(
                         color = borderColor,
@@ -120,12 +121,10 @@ fun SDeckTextField(
             singleLine = singleLine,
             interactionSource = interaction,
             visualTransformation = visualTransformation,
-            cursorBrush = SolidColor(c.accent),
+            cursorBrush = SolidColor(c.textPrimary),
             decorationBox = { innerTextField ->
                 Row(
-                    Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .padding(horizontal = SDeckSpace.s16, vertical = SDeckSpace.s12),
+                    Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(Modifier.weight(1f)) {
@@ -142,7 +141,7 @@ fun SDeckTextField(
                         innerTextField()
                     }
                     if (trailing != null) {
-                        Spacer(Modifier.width(SDeckSpace.s8))
+                        Spacer(Modifier.width(8.dp))
                         trailing()
                     }
                 }

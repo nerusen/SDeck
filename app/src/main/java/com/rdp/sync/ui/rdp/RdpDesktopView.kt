@@ -180,6 +180,8 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher) : 
             .hideSoftInputFromWindow(windowToken, 0)
     }
 
+    fun getCurrentFrameBitmap(): Bitmap? = bitmap
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         panelMaxFps = (display?.refreshRate?.roundToInt() ?: 60).coerceIn(60, 144)

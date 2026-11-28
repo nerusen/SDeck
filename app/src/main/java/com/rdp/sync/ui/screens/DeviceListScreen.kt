@@ -366,34 +366,29 @@ private fun EmptyState(onAddDevice: () -> Unit) {
 @Composable
 private fun AddDeviceFab(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = SDeckTheme.colors
-    var expanded by remember { mutableStateOf(false) }
-
-    MorphContainer(
-        expanded = expanded,
-        collapsedSize = DpSize(56.dp, 56.dp),
-        expandedSize = DpSize(160.dp, 56.dp),
-        fill = c.accentSolid,
-        border = null,
-        modifier = modifier,
-        collapsedContent = {
-            SDeckIconButton(
-                icon = rememberVectorPainter(Icons.Default.Add),
-                contentDescription = stringResource(R.string.add_device),
-                onClick = onClick
-            )
-        },
-        expandedContent = {
-            Row(
-                Modifier.fillMaxSize().padding(horizontal = SDeckSpace.s16),
-                horizontalArrangement = Arrangement.spacedBy(SDeckSpace.s8),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Default.Add, null, tint = c.onAccentSolid)
-                Text(
-                    stringResource(R.string.add_device),
-                    style = SDeckType.body.copy(color = c.onAccentSolid),
-                    maxLines = 1
-                )
+    
+    Row(
+        modifier
+            .height(48.dp)
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .background(c.accentPrimary)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Icon(
+            Icons.Default.Add,
+            contentDescription = null,
+            tint = c.onAccentPrimary,
+            modifier = Modifier.size(20.dp)
+        )
+        Text(
+            stringResource(R.string.add_device),
+            style = SDeckType.labelLarge.copy(color = c.onAccentPrimary)
+        )
+    }
+}
             }
         }
     )
