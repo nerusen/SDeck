@@ -410,6 +410,16 @@ internal fun MagneticEdgeHud(
                                 onClick = { expanded = false; onResetZoom() }
                             )
                         }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            HudBentoTile(
+                                icon = Icons.Default.ContentPaste,
+                                label = context.getString(R.string.paste_clipboard_hud),
+                                active = false,
+                                enabled = connected,
+                                modifier = Modifier.weight(1f),
+                                onClick = { expanded = false; onPaste() }
+                            )
+                        }
 
                         // Tier 3: Wrapping Tactile Quick-Key Grid
                         FlowRow(
