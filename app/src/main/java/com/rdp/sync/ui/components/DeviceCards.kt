@@ -189,7 +189,7 @@ fun DevicePreviewCard(
                 }
                 Text(
                     device.hostPort,
-                    style = SDeckType.bodySmall.copy(color = c.textSecondary, fontFamily = SDeckType.mono.fontFamily),
+                    style = SDeckType.bodySmall.copy(color = c.textSecondary, fontFamily = SDeckType.mono),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
