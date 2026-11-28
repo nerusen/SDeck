@@ -56,9 +56,9 @@ fun SDeckDialog(
         Column(
             modifier = modifier
                 .widthIn(max = 420.dp)
-                .clip(SDeckShape.dialog)
+                .clip(SDeckShape.panel)
                 .background(c.surface)
-                .border(SDeckShape.hairline, c.border, SDeckShape.dialog)
+                .border(SDeckShape.hairline, c.border, SDeckShape.panel)
                 .padding(SDeckSpace.s24),
             verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16)
         ) {
@@ -95,7 +95,7 @@ fun SDeckDialog(
                             text = dismissText,
                             onClick = onDismiss ?: onDismissRequest,
                             variant = SDeckButtonVariant.OnAccent,
-                            contentPadding = PaddingValues(horizontal = SDeckSpace.s20, vertical = SDeckSpace.s12)
+                            contentPadding = PaddingValues(horizontal = SDeckSpace.s24, vertical = SDeckSpace.s12)
                         )
                     }
                     if (confirmText != null && onConfirm != null) {
@@ -104,7 +104,7 @@ fun SDeckDialog(
                             onClick = onConfirm,
                             enabled = confirmEnabled,
                             variant = confirmVariant,
-                            contentPadding = PaddingValues(horizontal = SDeckSpace.s20, vertical = SDeckSpace.s12)
+                            contentPadding = PaddingValues(horizontal = SDeckSpace.s24, vertical = SDeckSpace.s12)
                         )
                     }
                 }
