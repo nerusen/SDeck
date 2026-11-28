@@ -31,8 +31,6 @@ import com.rdp.sync.network.SharedDriveMode
 import com.rdp.sync.storage.PhoneStorageAccess
 import com.rdp.sync.ui.components.*
 import com.rdp.sync.ui.designsystem.components.*
-import com.rdp.sync.ui.designsystem.glass.AmbientBackdrop
-import com.rdp.sync.ui.designsystem.glass.GlassSurface
 import com.rdp.sync.ui.designsystem.theme.SDeckTheme
 import com.rdp.sync.ui.designsystem.tokens.SDeckShape
 import com.rdp.sync.ui.designsystem.tokens.SDeckSpace
@@ -270,29 +268,21 @@ fun DeviceDetailScreen(
     }
 
     if (confirmDelete) {
-        AlertDialog(
+        SDeckDialog(
             onDismissRequest = { confirmDelete = false },
-            icon = { Icon(Icons.Default.DeleteOutline, null) },
-            title = { Text(stringResource(R.string.delete_title)) },
-            text = {
-                Text(
-                    stringResource(R.string.delete_body, device.name),
-                    modifier = Modifier.verticalScroll(rememberScrollState())
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = { confirmDelete = false; onDelete() },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) { Text(stringResource(R.string.delete_confirm)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDelete = false }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.cancel))
-                }
-            }
-        )
+            title = stringResource(R.string.delete_title),
+            icon = { Icon(Icons.Default.DeleteOutline, null, tint = SDeckTheme.colors.danger) },
+            confirmText = stringResource(R.string.delete_confirm),
+            confirmVariant = SDeckButtonVariant.Danger,
+            onConfirm = { confirmDelete = false; onDelete() },
+            dismissText = stringResource(R.string.cancel),
+            onDismiss = { confirmDelete = false }
+        ) {
+            Text(
+                stringResource(R.string.delete_body, device.name),
+                style = SDeckType.body.copy(color = SDeckTheme.colors.textPrimary)
+            )
+        }
     }
 }
 

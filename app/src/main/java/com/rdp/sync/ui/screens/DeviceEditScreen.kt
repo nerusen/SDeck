@@ -25,8 +25,6 @@ import com.rdp.sync.R
 import com.rdp.sync.data.Device
 import com.rdp.sync.ui.components.*
 import com.rdp.sync.ui.designsystem.components.*
-import com.rdp.sync.ui.designsystem.glass.AmbientBackdrop
-import com.rdp.sync.ui.designsystem.glass.GlassSurface
 import com.rdp.sync.ui.designsystem.theme.SDeckTheme
 import com.rdp.sync.ui.designsystem.tokens.SDeckSpace
 import com.rdp.sync.ui.designsystem.tokens.SDeckType

@@ -34,8 +34,6 @@ import com.rdp.sync.data.Device
 import com.rdp.sync.manager.SyncDirection
 import com.rdp.sync.ui.components.*
 import com.rdp.sync.ui.designsystem.components.*
-import com.rdp.sync.ui.designsystem.glass.AmbientBackdrop
-import com.rdp.sync.ui.designsystem.glass.GlassSurface
 import com.rdp.sync.ui.designsystem.motion.MorphContainer
 import com.rdp.sync.ui.designsystem.theme.SDeckTheme
 import com.rdp.sync.ui.designsystem.tokens.SDeckShape
@@ -475,6 +473,7 @@ internal fun WebDavSettingsDialog(
     completionId: Long = 0
 ) {
     val context = LocalContext.current
+    val c = SDeckTheme.colors
     var url by remember { mutableStateOf(initialUrl) }
     var username by remember { mutableStateOf(initialUsername) }
     var password by remember { mutableStateOf(initialPassword) }
@@ -485,148 +484,126 @@ internal fun WebDavSettingsDialog(
     LaunchedEffect(isTesting, completionId) {
         if (isTesting || completionId != submittedAtCompletion) submitted = false
     }
-    AlertDialog(
+    SDeckDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Default.CloudSync, null) },
-        title = { Text(stringResource(R.string.webdav_title)) },
-        text = {
-            Column(
-                Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Text(stringResource(R.string.webdav_subtitle))
-                OutlinedTextField(
-                    url, { url = it },
-                    label = { Text(stringResource(R.string.webdav_url)) },
-                    placeholder = { Text("https://example.com/dav/") },
-                    singleLine = true,
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    username, { username = it },
-                    label = { Text(stringResource(R.string.username)) },
-                    singleLine = true,
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    password, { password = it },
-                    label = { Text(stringResource(R.string.password)) },
-                    singleLine = true,
-                    enabled = !busy,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = {
-                        IconButton(onClick = { showPassword = !showPassword }, enabled = !busy) {
-                            Icon(
-                                if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                stringResource(if (showPassword) R.string.hide_password else R.string.show_password)
-                            )
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (passwordUnavailable) ProductNotice(stringResource(R.string.webdav_locked), error = true)
-                if (!resultMessage.isNullOrBlank()) ProductNotice(UiMessages.text(context, resultMessage), error = resultError)
-                OutlinedButton(
-                    onClick = {
-                        if (!isTesting && !submitted) {
-                            submittedAtCompletion = completionId
-                            submitted = true
-                            onTest(url, username, password)
-                        }
-                    },
-                    enabled = !busy && url.isNotBlank() && username.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                ) {
-                    if (busy) {
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Text(stringResource(if (busy) R.string.testing_connection else R.string.test_connection))
-                }
-                if (busy) Text(stringResource(R.string.testing_connection_close), style = MaterialTheme.typography.bodySmall)
-                Text(
-                    stringResource(R.string.webdav_security),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+        title = stringResource(R.string.webdav_title),
+        icon = { Icon(Icons.Default.CloudSync, null, tint = c.textPrimary) },
+        confirmText = stringResource(R.string.save),
+        confirmEnabled = !busy && url.isNotBlank() && username.isNotBlank() && (!passwordUnavailable || password.isNotEmpty()),
+        onConfirm = {
+            if (!isTesting && !submitted) {
+                submittedAtCompletion = completionId
+                submitted = true
+                onSave(url, username, password)
             }
         },
-        confirmButton = {
-            TextButton(
-                enabled = !busy && url.isNotBlank() && username.isNotBlank() && (!passwordUnavailable || password.isNotEmpty()),
+        dismissText = stringResource(if (busy) R.string.close else R.string.cancel),
+        onDismiss = onDismiss
+    ) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(SDeckSpace.s12)
+        ) {
+            Text(stringResource(R.string.webdav_subtitle), style = SDeckType.body.copy(color = c.textSecondary))
+            SDeckTextField(
+                value = url,
+                onValueChange = { url = it },
+                label = stringResource(R.string.webdav_url),
+                placeholder = "https://example.com/dav/",
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth()
+            )
+            SDeckTextField(
+                value = username,
+                onValueChange = { username = it },
+                label = stringResource(R.string.username),
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth()
+            )
+            SDeckTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = stringResource(R.string.password),
+                enabled = !busy,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                trailing = {
+                    SDeckIconButton(
+                        icon = rememberVectorPainter(if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility),
+                        contentDescription = stringResource(if (showPassword) R.string.hide_password else R.string.show_password),
+                        onClick = { showPassword = !showPassword },
+                        enabled = !busy
+                    )
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (passwordUnavailable) ProductNotice(stringResource(R.string.webdav_locked), error = true)
+            if (!resultMessage.isNullOrBlank()) ProductNotice(UiMessages.text(context, resultMessage), error = resultError)
+            SDeckButton(
+                text = if (busy) {
+                    stringResource(R.string.testing_connection)
+                } else {
+                    stringResource(R.string.test_connection)
+                },
                 onClick = {
                     if (!isTesting && !submitted) {
                         submittedAtCompletion = completionId
                         submitted = true
-                        onSave(url, username, password)
+                        onTest(url, username, password)
                     }
                 },
-                modifier = Modifier.heightIn(min = 48.dp)
-            ) { Text(stringResource(R.string.save)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(if (busy) R.string.close else R.string.cancel))
-            }
+                enabled = !busy && url.isNotBlank() && username.isNotBlank(),
+                variant = SDeckButtonVariant.OnAccent,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (busy) Text(stringResource(R.string.testing_connection_close), style = SDeckType.meta.copy(color = c.textSecondary))
+            Text(stringResource(R.string.webdav_security), style = SDeckType.meta.copy(color = c.textSecondary))
         }
-    )
+    }
 }
 
 @Composable
 internal fun SyncModeDialog(direction: SyncDirection, onDismiss: () -> Unit, onConfirm: (SyncDirection) -> Unit) {
+    val c = SDeckTheme.colors
     var includePasswords by remember(direction) { mutableStateOf(false) }
     val download = direction == SyncDirection.DOWNLOAD
-    AlertDialog(
+    SDeckDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Default.CloudSync, null) },
-        title = { Text(stringResource(R.string.sync_file_title)) },
-        text = {
-            Column(
-                Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+        title = stringResource(R.string.sync_file_title),
+        icon = { Icon(Icons.Default.CloudSync, null, tint = c.textPrimary) },
+        confirmText = stringResource(
+            if (includePasswords && !download) R.string.sync_plaintext_confirm
+            else R.string.continue_action
+        ),
+        onConfirm = { onConfirm(if (includePasswords) direction.withPasswords() else direction) },
+        dismissText = stringResource(R.string.cancel),
+        onDismiss = onDismiss
+    ) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(SDeckSpace.s12)
+        ) {
+            Text(stringResource(R.string.sync_profile_info), style = SDeckType.body.copy(color = c.textPrimary))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .toggleable(includePasswords, role = Role.Checkbox, onValueChange = { includePasswords = it }),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(stringResource(R.string.sync_profile_info))
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .toggleable(includePasswords, role = Role.Checkbox, onValueChange = { includePasswords = it }),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Checkbox(includePasswords, onCheckedChange = null)
-                    Text(
-                        stringResource(R.string.sync_legacy),
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-                if (includePasswords) ProductNotice(
-                    stringResource(if (download) R.string.sync_legacy_download else R.string.sync_legacy_warning),
-                    error = true
-                )
-                Text(stringResource(R.string.sync_merge_info), style = MaterialTheme.typography.bodySmall)
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onConfirm(if (includePasswords) direction.withPasswords() else direction) },
-                modifier = Modifier.heightIn(min = 48.dp)
-            ) {
+                Checkbox(includePasswords, onCheckedChange = null)
+                Spacer(Modifier.width(SDeckSpace.s12))
                 Text(
-                    stringResource(
-                        if (includePasswords && !download) R.string.sync_plaintext_confirm
-                        else R.string.continue_action
-                    )
+                    stringResource(R.string.sync_legacy),
+                    modifier = Modifier.weight(1f),
+                    style = SDeckType.body.copy(color = c.textPrimary)
                 )
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.cancel))
-            }
+            if (includePasswords) ProductNotice(
+                stringResource(if (download) R.string.sync_legacy_download else R.string.sync_legacy_warning),
+                error = true
+            )
+            Text(stringResource(R.string.sync_merge_info), style = SDeckType.meta.copy(color = c.textSecondary))
         }
-    )
+    }
 }

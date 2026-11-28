@@ -575,19 +575,32 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
             onDismiss = { showFileTransfer = false })
     }
     if (showFileTransfer && isConnected && transferController == null && transferSetupError.isNotBlank()) {
-        AlertDialog(onDismissRequest = { showFileTransfer = false }, title = { Text(context.getString(R.string.transfer_unavailable)) },
-            text = { Text(transferSetupError) }, confirmButton = { TextButton(onClick = { showFileTransfer = false }) { Text(context.getString(R.string.close)) } })
+        SDeckDialog(
+            onDismissRequest = { showFileTransfer = false },
+            title = context.getString(R.string.transfer_unavailable),
+            confirmText = context.getString(R.string.close),
+            onConfirm = { showFileTransfer = false }
+        ) {
+            Text(transferSetupError, style = SDeckType.body.copy(color = SDeckTheme.colors.textPrimary))
+        }
     }
-    if (showFileEnable) AlertDialog(onDismissRequest = { showFileEnable = false },
-        title = { Text(context.getString(R.string.transfer_enable_title)) },
-        text = { Text(context.getString(R.string.transfer_enable_body)) },
-        confirmButton = { TextButton(onClick = {
-            showFileEnable = false
-            fileTransferEnabled = true
-            showFileTransfer = true
-            reconnect()
-        }) { Text(context.getString(R.string.enable_reconnect)) } },
-        dismissButton = { TextButton(onClick = { showFileEnable = false }) { Text(context.getString(R.string.cancel)) } })
+    if (showFileEnable) {
+        SDeckDialog(
+            onDismissRequest = { showFileEnable = false },
+            title = context.getString(R.string.transfer_enable_title),
+            confirmText = context.getString(R.string.enable_reconnect),
+            onConfirm = {
+                showFileEnable = false
+                fileTransferEnabled = true
+                showFileTransfer = true
+                reconnect()
+            },
+            dismissText = context.getString(R.string.cancel),
+            onDismiss = { showFileEnable = false }
+        ) {
+            Text(context.getString(R.string.transfer_enable_body), style = SDeckType.body.copy(color = SDeckTheme.colors.textPrimary))
+        }
+    }
     pendingTrust?.let { pending ->
         CertificateTrustDialog(pending, savingTrust, trustError, onCancel = ::dismissCertificate, onTrust = {
             if (!savingTrust && pendingTrust == pending && endpoint == pending.endpoint && trustGuard.isActive()) {
@@ -619,48 +632,64 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         onChange = ::saveSettings, onDismiss = { showSettings = false }, onDiagnostics = {
         diagnostics = RdpConnector.getDiag().ifBlank { context.getString(R.string.no_diagnostics) }; showDiagnostics = true
     })
-    if (showReconnect) AlertDialog(onDismissRequest = { showReconnect = false }, title = { Text(context.getString(R.string.reconnect_title)) }, text = { Text(context.getString(R.string.reconnect_body)) },
-        confirmButton = { TextButton(onClick = { showReconnect = false; reconnect() }) { Text(context.getString(R.string.reconnect)) } }, dismissButton = { TextButton(onClick = { showReconnect = false }) { Text(context.getString(R.string.cancel)) } })
+    if (showReconnect) {
+        SDeckDialog(
+            onDismissRequest = { showReconnect = false },
+            title = context.getString(R.string.reconnect_title),
+            confirmText = context.getString(R.string.reconnect),
+            onConfirm = { showReconnect = false; reconnect() },
+            dismissText = context.getString(R.string.cancel),
+            onDismiss = { showReconnect = false }
+        ) {
+            Text(context.getString(R.string.reconnect_body), style = SDeckType.body.copy(color = SDeckTheme.colors.textPrimary))
+        }
+    }
     if (showPaste) {
         var text by remember { mutableStateOf(clipboard.getText()?.text.orEmpty()) }
-        AlertDialog(
+        SDeckDialog(
             onDismissRequest = { showPaste = false },
-            title = { Text(context.getString(R.string.send_text)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = text,
-                        onValueChange = { text = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text(context.getString(R.string.text_field)) }
-                    )
-                    Text(context.getString(R.string.text_input_help), style = MaterialTheme.typography.bodySmall)
+            title = context.getString(R.string.send_text),
+            confirmText = context.getString(R.string.send),
+            confirmEnabled = isConnected && text.isNotEmpty(),
+            onConfirm = {
+                val payload = text
+                showPaste = false
+                if (payload.isNotEmpty()) {
+                    uiScope.launch {
+                        val rc = withContext(Dispatchers.IO) { RdpConnector.sendBulkText(payload) }
+                        if (rc != 0) {
+                            inputWarning = context.getString(R.string.text_interrupted)
+                        }
+                    }
                 }
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val payload = text
-                        showPaste = false
-                        if (payload.isNotEmpty()) {
-                            uiScope.launch {
-                                val rc = withContext(Dispatchers.IO) { RdpConnector.sendBulkText(payload) }
-                                if (rc != 0) {
-                                    inputWarning = context.getString(R.string.text_interrupted)
-                                }
-                            }
-                        }
-                    },
-                    enabled = isConnected && text.isNotEmpty()
-                ) { Text(context.getString(R.string.send)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showPaste = false }) { Text(context.getString(R.string.cancel)) }
+            dismissText = context.getString(R.string.cancel),
+            onDismiss = { showPaste = false }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(SDeckSpace.s12)) {
+                SDeckTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = context.getString(R.string.text_field),
+                    singleLine = false,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(context.getString(R.string.text_input_help), style = SDeckType.meta.copy(color = SDeckTheme.colors.textSecondary))
             }
-        )
+        }
     }
-    if (showDiagnostics) AlertDialog(onDismissRequest = { showDiagnostics = false }, title = { Text(context.getString(R.string.diagnostics)) }, text = { Text(diagnostics, modifier = Modifier.verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodySmall) },
-        confirmButton = { TextButton(onClick = { clipboard.setText(AnnotatedString(diagnostics)); showDiagnostics = false }) { Text(context.getString(R.string.copy_close)) } }, dismissButton = { TextButton(onClick = { showDiagnostics = false }) { Text(context.getString(R.string.close)) } })
+    if (showDiagnostics) {
+        SDeckDialog(
+            onDismissRequest = { showDiagnostics = false },
+            title = context.getString(R.string.diagnostics),
+            confirmText = context.getString(R.string.copy_close),
+            onConfirm = { clipboard.setText(AnnotatedString(diagnostics)); showDiagnostics = false },
+            dismissText = context.getString(R.string.close),
+            onDismiss = { showDiagnostics = false }
+        ) {
+            Text(diagnostics, modifier = Modifier.verticalScroll(rememberScrollState()), style = SDeckType.meta.copy(color = SDeckTheme.colors.textPrimary))
+        }
+    }
 }
 
 
@@ -705,20 +734,20 @@ internal fun DisplaySettingsDialog(settings: SessionDisplaySettings, device: Dev
     onReconnect: () -> Unit, onChange: (SessionDisplaySettings) -> Unit, onDismiss: () -> Unit, onDiagnostics: () -> Unit,
     onSharedSpace: () -> Unit = {}, onSharedDrive: () -> Unit = {}) {
     val context = LocalContext.current
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(context.getString(R.string.display_network)) }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(context.getString(R.string.session_status), style = MaterialTheme.typography.titleSmall)
-            Text(sessionInfo, style = MaterialTheme.typography.bodySmall)
-            Text(if (settings.adaptive) context.getString(R.string.adaptive_status, adaptiveInfo) else context.getString(R.string.adaptive_off), style = MaterialTheme.typography.bodySmall)
-            if (inputWarning.isNotBlank()) Text(inputWarning, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            if (reconnectRequired) TextButton(onClick = onReconnect) { Text(context.getString(R.string.reconnect_settings)) }
-            Spacer(Modifier.height(8.dp))
-            Text(context.getString(R.string.drive_status_title), style = MaterialTheme.typography.titleSmall)
-            TextButton(onClick = onSharedDrive, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(context.getString(R.string.phone_storage_share_title))
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(context.getString(R.string.remote_resolution), style = MaterialTheme.typography.titleSmall)
+    val c = SDeckTheme.colors
+    SDeckDialog(onDismissRequest = onDismiss, title = context.getString(R.string.display_network),
+        confirmText = context.getString(R.string.done), onConfirm = onDismiss) {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(SDeckSpace.s12)) {
+            Text(context.getString(R.string.session_status), style = SDeckType.labelSmall.copy(color = c.textSecondary))
+            Text(sessionInfo, style = SDeckType.meta.copy(color = c.textPrimary))
+            Text(if (settings.adaptive) context.getString(R.string.adaptive_status, adaptiveInfo) else context.getString(R.string.adaptive_off), style = SDeckType.meta.copy(color = c.textPrimary))
+            if (inputWarning.isNotBlank()) Text(inputWarning, style = SDeckType.meta.copy(color = c.danger))
+            if (reconnectRequired) SDeckButton(text = context.getString(R.string.reconnect_settings), onClick = onReconnect, variant = SDeckButtonVariant.OnAccent)
+            Spacer(Modifier.height(SDeckSpace.s8))
+            Text(context.getString(R.string.drive_status_title), style = SDeckType.labelSmall.copy(color = c.textSecondary))
+            SDeckButton(text = context.getString(R.string.phone_storage_share_title), onClick = onSharedDrive, variant = SDeckButtonVariant.OnAccent, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(SDeckSpace.s8))
+            Text(context.getString(R.string.remote_resolution), style = SDeckType.labelSmall.copy(color = c.textSecondary))
             ResolutionMode.entries.forEach { mode ->
                 val label = if (mode == ResolutionMode.PROFILE) context.getString(R.string.profile_resolution, device.width, device.height) else when (mode) { ResolutionMode.FIT_WINDOW -> context.getString(R.string.resolution_fit); ResolutionMode.PROFILE -> context.getString(R.string.resolution_saved); else -> mode.title }
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
@@ -726,11 +755,12 @@ internal fun DisplaySettingsDialog(settings: SessionDisplaySettings, device: Dev
                     onClick = { onChange(settings.copy(resolution = mode)) }
                 ).semantics { contentDescription = context.getString(R.string.remote_resolution_a11y, label) }, verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(selected = settings.resolution == mode, onClick = null)
-                    Text(label, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(SDeckSpace.s12))
+                    Text(label, modifier = Modifier.weight(1f), style = SDeckType.body.copy(color = c.textPrimary))
                 }
             }
-            Text(context.getString(R.string.quality_limit), style = MaterialTheme.typography.titleSmall)
-            Text(context.getString(R.string.quality_help), style = MaterialTheme.typography.bodySmall)
+            Text(context.getString(R.string.quality_limit), style = SDeckType.labelSmall.copy(color = c.textSecondary))
+            Text(context.getString(R.string.quality_help), style = SDeckType.meta.copy(color = c.textSecondary))
             DisplayQuality.entries.forEach { quality ->
                 val qualityLabel = context.getString(when (quality) { DisplayQuality.ECONOMY -> R.string.quality_economy; DisplayQuality.BALANCED -> R.string.quality_balanced; DisplayQuality.SHARP -> R.string.quality_sharp })
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
@@ -738,7 +768,8 @@ internal fun DisplaySettingsDialog(settings: SessionDisplaySettings, device: Dev
                     onClick = { onChange(settings.copy(quality = quality)) }
                 ).semantics { contentDescription = context.getString(R.string.quality_a11y, qualityLabel) }, verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(settings.quality == quality, onClick = null)
-                    Text(qualityLabel, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(SDeckSpace.s12))
+                    Text(qualityLabel, modifier = Modifier.weight(1f), style = SDeckType.body.copy(color = c.textPrimary))
                 }
             }
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
@@ -746,24 +777,26 @@ internal fun DisplaySettingsDialog(settings: SessionDisplaySettings, device: Dev
                 onValueChange = { onChange(settings.copy(adaptive = it)) }
             ).semantics { contentDescription = context.getString(R.string.adaptive_quality) }, verticalAlignment = Alignment.CenterVertically) {
                 Switch(settings.adaptive, onCheckedChange = null)
-                Text(context.getString(R.string.adaptive_quality), modifier = Modifier.padding(start = 8.dp))
+                Spacer(Modifier.width(SDeckSpace.s12))
+                Text(context.getString(R.string.adaptive_quality), style = SDeckType.body.copy(color = c.textPrimary))
             }
-            Text(context.getString(R.string.adaptive_help), style = MaterialTheme.typography.bodySmall)
+            Text(context.getString(R.string.adaptive_help), style = SDeckType.meta.copy(color = c.textSecondary))
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
                 value = settings.hardwareDecode, role = Role.Switch,
                 onValueChange = { onChange(settings.copy(hardwareDecode = it)) }
             ).semantics { contentDescription = context.getString(R.string.hardware_decode) }, verticalAlignment = Alignment.CenterVertically) {
                 Switch(settings.hardwareDecode, onCheckedChange = null)
-                Text(context.getString(R.string.hardware_decode), modifier = Modifier.padding(start = 8.dp))
+                Spacer(Modifier.width(SDeckSpace.s12))
+                Text(context.getString(R.string.hardware_decode), style = SDeckType.body.copy(color = c.textPrimary))
             }
-            Text(context.getString(R.string.hardware_decode_help), style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.height(8.dp))
-            Text(context.getString(R.string.gesture_help), style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.height(8.dp))
-            Text(context.getString(R.string.security_help), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = onDiagnostics) { Text(context.getString(R.string.view_diagnostics_full)) }
+            Text(context.getString(R.string.hardware_decode_help), style = SDeckType.meta.copy(color = c.textSecondary))
+            Spacer(Modifier.height(SDeckSpace.s8))
+            Text(context.getString(R.string.gesture_help), style = SDeckType.meta.copy(color = c.textSecondary))
+            Spacer(Modifier.height(SDeckSpace.s8))
+            Text(context.getString(R.string.security_help), style = SDeckType.meta.copy(color = c.danger))
+            SDeckButton(text = context.getString(R.string.view_diagnostics_full), onClick = onDiagnostics, variant = SDeckButtonVariant.OnAccent)
         }
-    }, confirmButton = { TextButton(onClick = onDismiss) { Text(context.getString(R.string.done)) } })
+    }
 }
 
 
@@ -774,36 +807,41 @@ private fun CertificateChallenge.snapshot() = CertificateChallengeSnapshot(
 @Composable
 internal fun CertificateTrustDialog(pending: PendingCertificateTrust, saving: Boolean, error: String, onCancel: () -> Unit, onTrust: () -> Unit) {
     val context = LocalContext.current
+    val c = SDeckTheme.colors
     var independentlyChecked by remember(pending) { mutableStateOf(false) }
-    AlertDialog(
+    SDeckDialog(
         onDismissRequest = { if (!saving) onCancel() },
-        icon = { Icon(if (pending.changed) Icons.Default.WarningAmber else Icons.Default.VerifiedUser, null, tint = if (pending.changed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary) },
-        title = { Text(if (pending.changed) context.getString(R.string.certificate_changed) else context.getString(R.string.certificate_confirm)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                ProductNotice(if (pending.changed) context.getString(R.string.certificate_changed_warning) else context.getString(R.string.certificate_first_warning), error = pending.changed)
-                Spacer(Modifier.height(8.dp))
-                Text(context.getString(R.string.certificate_address, pending.endpoint.host, pending.endpoint.port))
-                Text(context.getString(R.string.certificate_server, pending.endpoint.effectiveServerName))
-                Text(context.getString(R.string.certificate_subject, pending.challenge.subject.take(512)), style = MaterialTheme.typography.bodySmall)
-                Text(context.getString(R.string.certificate_issuer, pending.challenge.issuer.take(512)), style = MaterialTheme.typography.bodySmall)
-                pending.previousFingerprint?.let { old ->
-                    Spacer(Modifier.height(8.dp))
-                    Text(context.getString(R.string.fingerprint_previous), style = MaterialTheme.typography.labelMedium)
-                    Text(old, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(context.getString(R.string.fingerprint_new), style = MaterialTheme.typography.labelMedium)
-                Text(pending.challenge.fingerprint, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = independentlyChecked, enabled = !saving, role = Role.Checkbox, onValueChange = { independentlyChecked = it }), verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(independentlyChecked, onCheckedChange = null, enabled = !saving)
-                    Text(context.getString(R.string.fingerprint_verified), style = MaterialTheme.typography.bodySmall)
-                }
-                Text(context.getString(R.string.fingerprint_scope), style = MaterialTheme.typography.bodySmall)
-                if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        title = if (pending.changed) context.getString(R.string.certificate_changed) else context.getString(R.string.certificate_confirm),
+        icon = { Icon(if (pending.changed) Icons.Default.WarningAmber else Icons.Default.VerifiedUser, null, tint = if (pending.changed) c.danger else c.accentPrimary) },
+        confirmText = if (saving) context.getString(R.string.saving) else if (pending.changed) context.getString(R.string.fingerprint_replace) else context.getString(R.string.fingerprint_save),
+        confirmEnabled = independentlyChecked && !saving,
+        onConfirm = onTrust,
+        dismissText = context.getString(R.string.cancel_connection),
+        onDismiss = onCancel,
+        properties = DialogProperties(dismissOnBackPress = !saving, dismissOnClickOutside = !saving)
+    ) {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(SDeckSpace.s12)) {
+            ProductNotice(if (pending.changed) context.getString(R.string.certificate_changed_warning) else context.getString(R.string.certificate_first_warning), error = pending.changed)
+            Spacer(Modifier.height(SDeckSpace.s8))
+            Text(context.getString(R.string.certificate_address, pending.endpoint.host, pending.endpoint.port), style = SDeckType.body.copy(color = c.textPrimary))
+            Text(context.getString(R.string.certificate_server, pending.endpoint.effectiveServerName), style = SDeckType.body.copy(color = c.textPrimary))
+            Text(context.getString(R.string.certificate_subject, pending.challenge.subject.take(512)), style = SDeckType.meta.copy(color = c.textSecondary))
+            Text(context.getString(R.string.certificate_issuer, pending.challenge.issuer.take(512)), style = SDeckType.meta.copy(color = c.textSecondary))
+            pending.previousFingerprint?.let { old ->
+                Spacer(Modifier.height(SDeckSpace.s8))
+                Text(context.getString(R.string.fingerprint_previous), style = SDeckType.labelSmall.copy(color = c.textSecondary))
+                Text(old, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, style = SDeckType.meta.copy(color = c.textPrimary))
             }
-        },
-        confirmButton = { TextButton(onClick = onTrust, enabled = independentlyChecked && !saving) { Text(if (saving) context.getString(R.string.saving) else if (pending.changed) context.getString(R.string.fingerprint_replace) else context.getString(R.string.fingerprint_save)) } },
-        dismissButton = { TextButton(onClick = onCancel, enabled = !saving) { Text(context.getString(R.string.cancel_connection)) } }
-    )
+            Spacer(Modifier.height(SDeckSpace.s8))
+            Text(context.getString(R.string.fingerprint_new), style = SDeckType.labelSmall.copy(color = c.textSecondary))
+            Text(pending.challenge.fingerprint, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, style = SDeckType.meta.copy(color = c.textPrimary))
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = independentlyChecked, enabled = !saving, role = Role.Checkbox, onValueChange = { independentlyChecked = it }), verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(independentlyChecked, onCheckedChange = null, enabled = !saving)
+                Spacer(Modifier.width(SDeckSpace.s12))
+                Text(context.getString(R.string.fingerprint_verified), style = SDeckType.meta.copy(color = c.textPrimary))
+            }
+            Text(context.getString(R.string.fingerprint_scope), style = SDeckType.meta.copy(color = c.textSecondary))
+            if (error.isNotEmpty()) Text(error, style = SDeckType.meta.copy(color = c.danger))
+        }
+    }
 }

@@ -16,6 +16,12 @@ import com.rdp.sync.network.SharedDriveState
 import com.rdp.sync.network.SharedDriveStatus
 import com.rdp.sync.ui.components.ProductNotice
 import com.rdp.sync.ui.components.SectionHeading
+import com.rdp.sync.ui.designsystem.components.SDeckButton
+import com.rdp.sync.ui.designsystem.components.SDeckButtonVariant
+import com.rdp.sync.ui.designsystem.components.SDeckDialog
+import com.rdp.sync.ui.designsystem.theme.SDeckTheme
+import com.rdp.sync.ui.designsystem.tokens.SDeckSpace
+import com.rdp.sync.ui.designsystem.tokens.SDeckType
 
 /** Uses actual native milestones; capabilities alone are never presented as an accepted drive. */
 @Composable
@@ -29,6 +35,7 @@ internal fun SharedDriveStatusDialog(
     busy: Boolean = false,
     canStop: Boolean = state.mayRevoke
 ) {
+    val c = SDeckTheme.colors
     var confirmStop by remember(state.generation) { mutableStateOf(false) }
     val status = when (state.status) {
         SharedDriveStatus.OFF -> R.string.drive_status_off
@@ -43,71 +50,67 @@ internal fun SharedDriveStatusDialog(
         SharedDriveStatus.PROTOCOL_FAILED -> R.string.drive_status_failed
         SharedDriveStatus.UNKNOWN -> R.string.drive_status_unknown
     }
-    AlertDialog(
+    SDeckDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Default.FolderShared, null) },
-        title = { Text(stringResource(R.string.drive_status_title)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                ProductNotice(stringResource(status), error = state.status.nativeValue < 0)
-                if (actionError.isNotBlank()) ProductNotice(actionError, error = true)
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (state.mode != SharedDriveMode.OFF) {
-                    SectionHeading(stringResource(R.string.drive_scope_title), stringResource(R.string.drive_scope_value))
-                    Text(
-                        stringResource(if (state.mode == SharedDriveMode.READ_WRITE) R.string.drive_mode_rw else R.string.drive_mode_ro),
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                }
-                if (state.accepted) Text(stringResource(R.string.drive_explorer_help), style = MaterialTheme.typography.bodyMedium)
-                if (state.status in setOf(
-                        SharedDriveStatus.REVOKED,
-                        SharedDriveStatus.TRANSPORT_UNAVAILABLE,
-                        SharedDriveStatus.PROTOCOL_FAILED,
-                        SharedDriveStatus.UNKNOWN
-                    )
-                ) {
-                    Text(stringResource(R.string.drive_stale_icon), style = MaterialTheme.typography.bodyMedium)
-                }
-                Text(stringResource(R.string.drive_status_lifetime), style = MaterialTheme.typography.bodySmall)
-                if (canStop) {
-                    TextButton(
-                        onClick = { confirmStop = true },
-                        enabled = !busy,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                    ) { Text(stringResource(R.string.stop_sharing)) }
-                }
-                if (!state.accepted && !state.mayRevoke) {
-                    TextButton(onClick = onReconnect, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(stringResource(if (state.mode == SharedDriveMode.OFF) R.string.drive_enable_action else R.string.reconnect))
-                    }
-                }
+        title = stringResource(R.string.drive_status_title),
+        icon = { Icon(Icons.Default.FolderShared, null, tint = c.textPrimary) },
+        confirmText = stringResource(R.string.return_desktop),
+        onConfirm = onDismiss
+    ) {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16)) {
+            ProductNotice(stringResource(status), error = state.status.nativeValue < 0)
+            if (actionError.isNotBlank()) ProductNotice(actionError, error = true)
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (state.mode != SharedDriveMode.OFF) {
+                SectionHeading(stringResource(R.string.drive_scope_title), stringResource(R.string.drive_scope_value))
+                Text(
+                    stringResource(if (state.mode == SharedDriveMode.READ_WRITE) R.string.drive_mode_rw else R.string.drive_mode_ro),
+                    style = SDeckType.labelSmall.copy(color = c.textPrimary)
+                )
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.return_desktop))
+            if (state.accepted) Text(stringResource(R.string.drive_explorer_help), style = SDeckType.body.copy(color = c.textPrimary))
+            if (state.status in setOf(
+                    SharedDriveStatus.REVOKED,
+                    SharedDriveStatus.TRANSPORT_UNAVAILABLE,
+                    SharedDriveStatus.PROTOCOL_FAILED,
+                    SharedDriveStatus.UNKNOWN
+                )
+            ) {
+                Text(stringResource(R.string.drive_stale_icon), style = SDeckType.body.copy(color = c.textPrimary))
+            }
+            Text(stringResource(R.string.drive_status_lifetime), style = SDeckType.meta.copy(color = c.textSecondary))
+            if (canStop) {
+                SDeckButton(
+                    text = stringResource(R.string.stop_sharing),
+                    onClick = { confirmStop = true },
+                    enabled = !busy,
+                    variant = SDeckButtonVariant.Danger,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (!state.accepted && !state.mayRevoke) {
+                SDeckButton(
+                    text = stringResource(if (state.mode == SharedDriveMode.OFF) R.string.drive_enable_action else R.string.reconnect),
+                    onClick = onReconnect,
+                    enabled = !busy,
+                    variant = SDeckButtonVariant.OnAccent,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
-    )
+    }
     if (confirmStop) {
-        AlertDialog(
+        SDeckDialog(
             onDismissRequest = { confirmStop = false },
-            title = { Text(stringResource(R.string.drive_stop_title)) },
-            text = { Text(stringResource(R.string.drive_stop_warning), modifier = Modifier.verticalScroll(rememberScrollState())) },
-            confirmButton = {
-                TextButton(
-                    onClick = { confirmStop = false; onStopSharing() },
-                    enabled = canStop && !busy,
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) { Text(stringResource(R.string.drive_stop_confirm)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmStop = false }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.cancel))
-                }
-            }
-        )
+            title = stringResource(R.string.drive_stop_title),
+            confirmText = stringResource(R.string.drive_stop_confirm),
+            confirmEnabled = canStop && !busy,
+            confirmVariant = SDeckButtonVariant.Danger,
+            onConfirm = { confirmStop = false; onStopSharing() },
+            dismissText = stringResource(R.string.cancel),
+            onDismiss = { confirmStop = false }
+        ) {
+            Text(stringResource(R.string.drive_stop_warning), style = SDeckType.body.copy(color = c.textPrimary), modifier = Modifier.verticalScroll(rememberScrollState()))
+        }
     }
 }
