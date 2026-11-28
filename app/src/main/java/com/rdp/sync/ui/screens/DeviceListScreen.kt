@@ -409,7 +409,7 @@ private fun OldDeviceCard(
         Column(Modifier.padding(SDeckSpace.s16), verticalArrangement = Arrangement.spacedBy(SDeckSpace.s12)) {
             Row(horizontalArrangement = Arrangement.spacedBy(SDeckSpace.s12), verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(40.dp).clip(SDeckShape.control).background(c.surfaceRaised),
+                    Modifier.size(40.dp).clip(SDeckShape.control).background(c.surfaceElevated),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(Icons.Default.Computer, null, tint = c.accentPrimary)

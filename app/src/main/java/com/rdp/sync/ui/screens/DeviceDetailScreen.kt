@@ -144,7 +144,12 @@ fun DeviceDetailScreen(
                                 .align(Alignment.CenterHorizontally),
                             contentAlignment = Alignment.Center
                         ) {
-                            DeviceOsBadge(DeviceOsKind.Unknown, onAccent = false, modifier = Modifier.size(24.dp))
+                            Icon(
+                                painterResource(R.drawable.ic_device_desktop),
+                                contentDescription = null,
+                                tint = c.textSecondary,
+                                modifier = Modifier.size(24.dp)
+                            )
                         }
                         
                         Text(

@@ -95,4 +95,10 @@ object SDeckType {
         lineHeight = 16.sp,
         fontFeatureSettings = "calt 0, liga 0",
     )
+
+    val labelSmall = meta
+    val labelLarge = secondary
+    val titleMedium = heading
+    val bodySmall = secondary
+    val mono = MonoFont
 }
