@@ -65,7 +65,8 @@ fun DeviceListScreen(
     onMessageShown: () -> Unit,
     onSharedSpace: () -> Unit = {},
     onMoveDevice: (Long, Int) -> Unit = { _, _ -> },
-    onPinDeviceTop: (Long) -> Unit = {}
+    onPinDeviceTop: (Long) -> Unit = {},
+    onNavigateToSettings: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val syncDescription = stringResource(R.string.sync)
@@ -114,7 +115,7 @@ fun DeviceListScreen(
                     syncDescription = syncDescription,
                     syncingDescription = syncingDescription,
                     onSyncClick = { showSyncMenu = true },
-                    onSettingsClick = { showSettings = true },
+                    onSettingsClick = onNavigateToSettings,
                     searchQuery = searchQuery,
                     onSearchChange = { searchQuery = it },
                     showReorder = uiState.devices.size >= 2,

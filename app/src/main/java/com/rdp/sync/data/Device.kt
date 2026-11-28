@@ -18,7 +18,10 @@ class Device(
     val width: Int = 1280,
     val height: Int = 720,
     @ColumnInfo(defaultValue = "0") val passwordFormat: Int = 0,
-    @ColumnInfo(defaultValue = "0") val sortOrder: Int = 0
+    @ColumnInfo(defaultValue = "0") val sortOrder: Int = 0,
+    @ColumnInfo(defaultValue = "1") val clipboardSync: Boolean = true,
+    @ColumnInfo(defaultValue = "1") val remoteAudio: Boolean = true,
+    @ColumnInfo(defaultValue = "0") val adminMode: Boolean = false
 ) {
     /** Only in-memory state. Ciphertext never leaves the repository. */
     @Ignore var credentialUnavailable: Boolean = false
@@ -38,12 +41,15 @@ class Device(
         height: Int = this.height,
         passwordFormat: Int = this.passwordFormat,
         sortOrder: Int = this.sortOrder,
+        clipboardSync: Boolean = this.clipboardSync,
+        remoteAudio: Boolean = this.remoteAudio,
+        adminMode: Boolean = this.adminMode,
         credentialUnavailable: Boolean = this.credentialUnavailable,
         passwordProvided: Boolean = this.passwordProvided
     ): Device =
         Device(
             id, name, host, port, username, password, domain, rdpServerName,
-            width, height, passwordFormat, sortOrder
+            width, height, passwordFormat, sortOrder, clipboardSync, remoteAudio, adminMode
         ).also {
             it.credentialUnavailable = credentialUnavailable
             it.passwordProvided = passwordProvided
@@ -56,10 +62,12 @@ class Device(
         host == other.host && port == other.port && username == other.username && password == other.password &&
         domain == other.domain && rdpServerName == other.rdpServerName && width == other.width &&
         height == other.height && passwordFormat == other.passwordFormat && sortOrder == other.sortOrder &&
+        clipboardSync == other.clipboardSync && remoteAudio == other.remoteAudio && adminMode == other.adminMode &&
         credentialUnavailable == other.credentialUnavailable && passwordProvided == other.passwordProvided
 
     override fun hashCode(): Int = arrayOf(
         id, name, host, port, username, password, domain, rdpServerName,
-        width, height, passwordFormat, sortOrder, credentialUnavailable, passwordProvided
+        width, height, passwordFormat, sortOrder, clipboardSync, remoteAudio, adminMode,
+        credentialUnavailable, passwordProvided
     ).contentHashCode()
 }

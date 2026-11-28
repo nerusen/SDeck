@@ -228,7 +228,10 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                             touch, compatibility, expectedFingerprint.orEmpty(),
                             fileTransferEnabled = connectionFileTransferEnabled,
                             sharedDriveMode = grantedMode,
-                            hardwareDecode = hwDecode && !compatibility
+                            hardwareDecode = hwDecode && !compatibility,
+                            clipboardSync = device.clipboardSync,
+                            remoteAudio = device.remoteAudio,
+                            adminMode = device.adminMode
                         )
                         connected to RdpConnector.sessionGeneration()
                     }

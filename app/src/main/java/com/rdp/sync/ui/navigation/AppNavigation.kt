@@ -18,7 +18,9 @@ import com.rdp.sync.storage.PhoneStorageAccess
 import com.rdp.sync.ui.screens.DeviceDetailScreen
 import com.rdp.sync.ui.screens.DeviceEditScreen
 import com.rdp.sync.ui.screens.DeviceListScreen
+import com.rdp.sync.ui.screens.GeneralSettingsScreen
 import com.rdp.sync.ui.screens.RdpConnectionScreen
+import com.rdp.sync.ui.screens.SettingsScreen
 import com.rdp.sync.viewmodel.DeviceViewModel
 
 @Composable
@@ -44,7 +46,8 @@ fun AppNavigation() {
                 onTestWebDavSettings = { url, username, password -> viewModel.testWebDavSettings(url, username, password) },
                 onMessageShown = { viewModel.clearTransientMessages() },
                 onMoveDevice = { deviceId, delta -> viewModel.moveDevice(deviceId, delta) },
-                onPinDeviceTop = { deviceId -> viewModel.pinDeviceToTop(deviceId) }
+                onPinDeviceTop = { deviceId -> viewModel.pinDeviceToTop(deviceId) },
+                onNavigateToSettings = { navController.navigate("settings") }
             )
         }
 
@@ -138,6 +141,22 @@ fun AppNavigation() {
                     onBack = { sharedDriveGrant = null; navController.popBackStack() }
                 )
             }
+        }
+        
+        composable("settings") {
+            SettingsScreen(
+                onBack = { navController.popBackStack() },
+                onNavigateToGeneral = { navController.navigate("settings_general") },
+                onNavigateToDisplay = { /* Placeholder */ },
+                onNavigateToGateway = { /* Placeholder */ },
+                onNavigateToCredentials = { /* Placeholder */ },
+                onNavigateToTroubleshooting = { /* Placeholder */ },
+                onNavigateToAbout = { /* Placeholder */ }
+            )
+        }
+        
+        composable("settings_general") {
+            GeneralSettingsScreen(onBack = { navController.popBackStack() })
         }
     }
 }

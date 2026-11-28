@@ -60,6 +60,10 @@ fun DeviceEditScreen(
     val currentRes = "${device?.width ?: 1920}×${device?.height ?: 1080}"
     val selectedIndex = ResolutionOptions.indexOfFirst { it.first == currentRes }.coerceAtLeast(0)
     var resolutionIndex by remember { mutableIntStateOf(selectedIndex) }
+    
+    var clipboardSync by rememberSaveable(device?.id) { mutableStateOf(device?.clipboardSync ?: true) }
+    var remoteAudio by rememberSaveable(device?.id) { mutableStateOf(device?.remoteAudio ?: true) }
+    var adminMode by rememberSaveable(device?.id) { mutableStateOf(device?.adminMode ?: false) }
 
     val port = portText.toIntOrNull()
     val validPort = port != null && port in 1..65535
@@ -81,7 +85,10 @@ fun DeviceEditScreen(
                 domain = domain,
                 rdpServerName = rdpServerName,
                 width = w,
-                height = h
+                height = h,
+                clipboardSync = clipboardSync,
+                remoteAudio = remoteAudio,
+                adminMode = adminMode
             )
         )
     }
@@ -256,7 +263,15 @@ fun DeviceEditScreen(
                     }
                 }
 
-                SessionOptionsGroup()
+                SessionOptionsGroup(
+                    clipboardSync = clipboardSync,
+                    onClipboardSyncChange = { clipboardSync = it },
+                    remoteAudio = remoteAudio,
+                    onRemoteAudioChange = { remoteAudio = it },
+                    adminMode = adminMode,
+                    onAdminModeChange = { adminMode = it },
+                    enabled = !isSaving
+                )
 
                 SDeckButton(
                     text = stringResource(if (isSaving) R.string.saving else R.string.save_connection),
@@ -299,36 +314,39 @@ private fun GlassEditHeader(title: String, onBack: () -> Unit, canGoBack: Boolea
 }
 
 @Composable
-private fun SessionOptionsGroup() {
-    val c = SDeckTheme.colors
+private fun SessionOptionsGroup(
+    clipboardSync: Boolean,
+    onClipboardSyncChange: (Boolean) -> Unit,
+    remoteAudio: Boolean,
+    onRemoteAudioChange: (Boolean) -> Unit,
+    adminMode: Boolean,
+    onAdminModeChange: (Boolean) -> Unit,
+    enabled: Boolean
+) {
     Box(Modifier.clip(SDeckShape.card).background(SDeckTheme.colors.surface).border(SDeckShape.hairline, SDeckTheme.colors.border, SDeckShape.card)) {
         Column(
             Modifier.padding(SDeckSpace.s16),
             verticalArrangement = Arrangement.spacedBy(SDeckSpace.s12)
         ) {
             SectionHeader(stringResource(R.string.session_options_title))
-            Text(
-                stringResource(R.string.session_options_unavailable),
-                style = SDeckType.secondary.copy(color = c.textTertiary)
+            SDeckToggleRow(
+                label = stringResource(R.string.session_option_clipboard),
+                checked = clipboardSync,
+                onCheckedChange = onClipboardSyncChange,
+                enabled = enabled
             )
-                            SDeckToggleRow(
-                                label = stringResource(R.string.session_option_audio),
-                                checked = false,
-                                onCheckedChange = {},
-                                enabled = false
-                            )
-                            SDeckToggleRow(
-                                label = stringResource(R.string.session_option_clipboard),
-                                checked = false,
-                                onCheckedChange = {},
-                                enabled = false
-                            )
-                            SDeckToggleRow(
-                                label = stringResource(R.string.session_option_admin),
-                                checked = false,
-                                onCheckedChange = {},
-                                enabled = false
-                            )
+            SDeckToggleRow(
+                label = stringResource(R.string.session_option_audio),
+                checked = remoteAudio,
+                onCheckedChange = onRemoteAudioChange,
+                enabled = enabled
+            )
+            SDeckToggleRow(
+                label = stringResource(R.string.session_option_admin),
+                checked = adminMode,
+                onCheckedChange = onAdminModeChange,
+                enabled = enabled
+            )
         }
     }
 }

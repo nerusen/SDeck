@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.rdp.sync.data.Device
 import com.rdp.sync.data.DeviceDao
 
-@Database(entities = [Device::class], version = 4, exportSchema = false)
+@Database(entities = [Device::class], version = 5, exportSchema = false)
 abstract class DeviceDatabase : RoomDatabase() {
     abstract fun deviceDao(): DeviceDao
 
@@ -35,13 +35,21 @@ abstract class DeviceDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE devices ADD COLUMN clipboardSync INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE devices ADD COLUMN remoteAudio INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE devices ADD COLUMN adminMode INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getDatabase(context: Context): DeviceDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
                     context.applicationContext,
                     DeviceDatabase::class.java,
                     "device_database"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                 INSTANCE = instance
                 instance
