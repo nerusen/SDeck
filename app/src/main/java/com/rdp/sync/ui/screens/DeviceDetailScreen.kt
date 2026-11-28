@@ -251,7 +251,7 @@ fun DeviceDetailScreen(
                     SDeckButton(
                         text = stringResource(R.string.duplicate_connection),
                         onClick = onDuplicate,
-                        variant = SDeckButtonVariant.Secondary,
+                        variant = SDeckButtonVariant.Default,
                         modifier = Modifier.weight(1f)
                     )
                 }

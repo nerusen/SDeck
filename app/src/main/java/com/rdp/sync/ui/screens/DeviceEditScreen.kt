@@ -33,6 +33,9 @@ import com.rdp.sync.ui.designsystem.tokens.SDeckShape
 import com.rdp.sync.ui.designsystem.tokens.SDeckSpace
 import com.rdp.sync.ui.designsystem.tokens.SDeckType
 import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 private val BuiltInResolutionOptions = listOf(
     "Match this device" to null,
@@ -156,7 +159,7 @@ fun DeviceEditScreen(
             val existing = appSettings.credentialProfiles.toMutableList()
             existing.removeAll { it.username == username && it.domain == domain }
             existing.add(newCred)
-            kotlinx.coroutines.GlobalScope.launch {
+            CoroutineScope(Dispatchers.IO).launch {
                 app.settingsStore.updateCredentialProfiles(existing)
             }
         }
