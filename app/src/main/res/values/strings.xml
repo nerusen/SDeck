@@ -342,4 +342,8 @@ RDP passwords are not sent and the legacy cloud file is untouched. Import preser
     <string name="swap_mouse_buttons">Swap mouse buttons</string>
     <string name="duplicate_connection">Duplicate connection</string>
     <string name="connect_missing_permissions">Missing permissions: %1$s. Enable them in Settings to use these redirections.</string>
+    <string name="session_running_notification">Active RDP session</string>
+    <string name="connection_dropped">Connection dropped</string>
+    <string name="auto_reconnect_countdown">Reconnecting in %1$d seconds…</string>
+    <string name="reconnect_now">Reconnect now</string>
 </resources>

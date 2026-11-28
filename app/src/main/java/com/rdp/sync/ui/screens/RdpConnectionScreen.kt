@@ -90,6 +90,14 @@ import com.rdp.sync.network.RdpInputDispatcher
 import com.rdp.sync.ui.rdp.RdpDesktopView
 import com.rdp.sync.ui.rdp.rememberSessionOrientation
 import com.rdp.sync.ui.rdp.SessionSystemBars
+import com.rdp.sync.service.RdpSessionForegroundService
+import android.content.pm.ActivityInfo
+import android.app.Activity
+import android.content.ContextWrapper
+import android.os.Build
+import android.provider.Settings
+import android.os.Environment
+import android.Manifest
 import com.rdp.sync.ui.rdp.SessionUiDefaults
 import com.rdp.sync.ui.rdp.HudDockState
 import com.rdp.sync.ui.rdp.MagneticEdgeHud
@@ -117,6 +125,32 @@ private val sessionOwnership = Mutex()
 @Composable
 fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode = SharedDriveMode.OFF, onBack: () -> Unit) {
     val context = LocalContext.current
+    val app = context.applicationContext as RdpSyncApplication
+    val appSettings by app.settingsStore.settings.collectAsState(initial = com.rdp.sync.data.AppSettings())
+    
+    // Task 3: Apply orientation lock when entering connection screen
+    val activity = context.findActivity()
+    val effectiveOrientation = when (device.orientationOverride) {
+        "LANDSCAPE" -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        "PORTRAIT" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        "AUTO" -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        else -> when (appSettings.sessionOrientation.name) {
+            "LANDSCAPE" -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            "PORTRAIT" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+    
+    LaunchedEffect(effectiveOrientation) {
+        activity?.requestedOrientation = effectiveOrientation
+    }
+    
+    DisposableEffect(Unit) {
+        onDispose {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+    
     // Configuration orientation is stable while the IME animates; viewport height is not.
     val configuration = LocalConfiguration.current
     val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -229,7 +263,30 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         sessionOwnership.withLock {
             try {
                 RdpConnector.configureDisplay(latestSettings)
-                val size = RdpConnector.resolveDisplay(viewportSize.width, viewportSize.height, device.width, device.height)
+                // Task 4: Calculate correct dimensions for target orientation
+                val targetOrientation = when (device.orientationOverride) {
+                    "LANDSCAPE" -> Configuration.ORIENTATION_LANDSCAPE
+                    "PORTRAIT" -> Configuration.ORIENTATION_PORTRAIT
+                    "AUTO" -> configuration.orientation
+                    else -> when (appSettings.sessionOrientation.name) {
+                        "LANDSCAPE" -> Configuration.ORIENTATION_LANDSCAPE
+                        "PORTRAIT" -> Configuration.ORIENTATION_PORTRAIT
+                        else -> configuration.orientation
+                    }
+                }
+                
+                val (resolvedWidth, resolvedHeight) = if (device.width == viewportSize.width && device.height == viewportSize.height) {
+                    // "Match this device" - swap dimensions to match target orientation
+                    if (targetOrientation == Configuration.ORIENTATION_LANDSCAPE) {
+                        maxOf(viewportSize.width, viewportSize.height) to minOf(viewportSize.width, viewportSize.height)
+                    } else {
+                        minOf(viewportSize.width, viewportSize.height) to maxOf(viewportSize.width, viewportSize.height)
+                    }
+                } else {
+                    device.width to device.height
+                }
+                
+                val size = RdpConnector.resolveDisplay(viewportSize.width, viewportSize.height, resolvedWidth, resolvedHeight)
                 status = context.getString(R.string.connecting_size, size.width, size.height)
                 val expectedFingerprint = withContext(Dispatchers.IO) { trustStore.fingerprint(connectionEndpoint) }
                 val connectionUsername = device.username
@@ -254,7 +311,17 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 }
                 if (!connect(true, false, initialHardwareDecode)) {
                     status = withContext(Dispatchers.IO) { RdpConnector.getStatus() }
-                    connecting = false
+                    // Task 1: Automatic first-attempt retry on transient connect error 0x00020006
+                    if (status.contains("0x00020006", ignoreCase = true) && !previouslyConnected) {
+                        status = context.getString(R.string.connecting_size, size.width, size.height)
+                        delay(600)
+                        if (!connect(true, false, initialHardwareDecode)) {
+                            status = withContext(Dispatchers.IO) { RdpConnector.getStatus() }
+                            connecting = false
+                        }
+                    } else {
+                        connecting = false
+                    }
                     // A rejected TLS handshake may carry a certificate challenge.
                     // Keep its generation alive until an explicit decision/retry.
                 }
@@ -280,6 +347,19 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                         previouslyConnected = true
                         connecting = false
                         peerIsUnix = withContext(Dispatchers.IO) { RdpConnector.isPeerUnix() }
+                        // Task 2: Start foreground service on first successful connection
+                        if (!previouslyConnected) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != 
+                                    android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                                    // Silently skip service if notification permission not granted
+                                } else {
+                                    RdpSessionForegroundService.start(context.applicationContext, device.name)
+                                }
+                            } else {
+                                RdpSessionForegroundService.start(context.applicationContext, device.name)
+                            }
+                        }
                         val display = withContext(Dispatchers.IO) {
                             RdpConnector.updateDisplay(viewportSize.width, viewportSize.height, device.width, device.height)
                         }
@@ -355,6 +435,8 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                     transferController = null
                     input.shutdownAndJoin()
                     RdpConnector.disconnect()
+                    // Task 2: Stop foreground service when session ends
+                    RdpSessionForegroundService.stop(context.applicationContext)
                 }
             }
         }

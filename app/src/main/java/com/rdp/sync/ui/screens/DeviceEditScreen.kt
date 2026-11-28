@@ -12,6 +12,8 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.border
 import androidx.compose.ui.Modifier
@@ -26,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.rdp.sync.R
 import com.rdp.sync.RdpSyncApplication
 import com.rdp.sync.data.*
+import com.rdp.sync.storage.PhoneStorageAccess
 import com.rdp.sync.ui.components.*
 import com.rdp.sync.ui.designsystem.components.*
 import com.rdp.sync.ui.designsystem.theme.SDeckTheme
@@ -36,6 +39,11 @@ import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings as AndroidSettings
+import android.Manifest
 
 private val BuiltInResolutionOptions = listOf(
     "Match this device" to null,
@@ -100,6 +108,33 @@ fun DeviceEditScreen(
 
     var adminMode by rememberSaveable(device?.id) { mutableStateOf(device?.adminMode ?: false) }
     var swapMouseButtons by rememberSaveable(device?.id) { mutableStateOf(device?.swapMouseButtons ?: false) }
+
+    // Task 6: Permission launchers for runtime permissions
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!granted) redirectMicrophone = false
+    }
+    
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!granted) redirectCamera = false
+    }
+    
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        if (results.values.any { !it }) redirectLocation = false
+    }
+    
+    val storagePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            if (results.values.any { !it }) redirectStorage = false
+        }
+    }
 
     LaunchedEffect(selectedCredentialId) {
         if (selectedCredentialId.isNotEmpty() && selectedCredentialId != "CUSTOM") {
@@ -456,19 +491,51 @@ fun DeviceEditScreen(
                         SDeckToggleRow(
                             label = stringResource(R.string.redirect_microphone),
                             checked = redirectMicrophone,
-                            onCheckedChange = { redirectMicrophone = it },
+                            onCheckedChange = { 
+                                if (it && context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != 
+                                    android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                                redirectMicrophone = it 
+                            },
                             enabled = !isSaving
                         )
                         SDeckToggleRow(
                             label = stringResource(R.string.redirect_camera),
                             checked = redirectCamera,
-                            onCheckedChange = { redirectCamera = it },
+                            onCheckedChange = { 
+                                if (it && context.checkSelfPermission(Manifest.permission.CAMERA) != 
+                                    android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                }
+                                redirectCamera = it 
+                            },
                             enabled = !isSaving
                         )
                         SDeckToggleRow(
                             label = stringResource(R.string.redirect_storage),
                             checked = redirectStorage,
-                            onCheckedChange = { redirectStorage = it },
+                            onCheckedChange = { 
+                                if (it) {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                        if (!Environment.isExternalStorageManager()) {
+                                            val intent = Intent(AndroidSettings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                                                data = Uri.parse("package:${context.packageName}")
+                                            }
+                                            context.startActivity(intent)
+                                        }
+                                    } else {
+                                        if (context.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != 
+                                            android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                                            storagePermissionLauncher.launch(arrayOf(
+                                                Manifest.permission.READ_EXTERNAL_STORAGE,
+                                                Manifest.permission.WRITE_EXTERNAL_STORAGE
+                                            ))
+                                        }
+                                    }
+                                }
+                                redirectStorage = it 
+                            },
                             enabled = !isSaving
                         )
                         SDeckToggleRow(
@@ -480,7 +547,16 @@ fun DeviceEditScreen(
                         SDeckToggleRow(
                             label = stringResource(R.string.redirect_location),
                             checked = redirectLocation,
-                            onCheckedChange = { redirectLocation = it },
+                            onCheckedChange = { 
+                                if (it && context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != 
+                                    android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                                    locationPermissionLauncher.launch(arrayOf(
+                                        Manifest.permission.ACCESS_FINE_LOCATION,
+                                        Manifest.permission.ACCESS_COARSE_LOCATION
+                                    ))
+                                }
+                                redirectLocation = it 
+                            },
                             enabled = !isSaving
                         )
                     }

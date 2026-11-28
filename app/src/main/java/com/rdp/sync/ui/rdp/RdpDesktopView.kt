@@ -254,21 +254,25 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher) : 
         super.onDraw(canvas)
         val frame = bitmap ?: return
         val started = System.nanoTime()
-        destination.set(
-            viewport.left,
-            viewport.top,
-            viewport.left + frame.width * viewport.scale,
-            viewport.top + frame.height * viewport.scale
-        )
+        
+        // Task 4: Preserve exact aspect ratio with uniform scaling (letterbox/pillarbox)
+        val baseScale = min(width.toFloat() / frame.width, height.toFloat() / frame.height)
+        val scaledWidth = frame.width * baseScale
+        val scaledHeight = frame.height * baseScale
+        val offsetX = (width - scaledWidth) / 2f
+        val offsetY = (height - scaledHeight) / 2f
+        
+        destination.set(offsetX, offsetY, offsetX + scaledWidth, offsetY + scaledHeight)
+        
         // Razor-sharp integer pixels at 1:1 scale; smooth bilinear filtering when zoomed/fit-scaled.
-        bitmapPaint.isFilterBitmap = abs(viewport.scale - 1f) > 0.01f
+        bitmapPaint.isFilterBitmap = abs(baseScale - 1f) > 0.01f
         RdpConnector.withFrameLock { canvas.drawBitmap(frame, null, destination, bitmapPaint) }
 
         if (pointerMode) {
             drawVectorArrowCursor(
                 canvas,
-                viewport.left + cursorX * viewport.scale,
-                viewport.top + cursorY * viewport.scale
+                offsetX + cursorX * baseScale,
+                offsetY + cursorY * baseScale
             )
         }
 

@@ -1,0 +1,147 @@
+package com.rdp.sync.service
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import android.net.wifi.WifiManager
+import androidx.core.app.NotificationCompat
+import com.rdp.sync.MainActivity
+import com.rdp.sync.R
+
+class RdpSessionForegroundService : Service() {
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+    private var deviceName: String = ""
+
+    override fun onCreate() {
+        super.onCreate()
+        createNotificationChannel()
+        
+        val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+        wakeLock = powerManager.newWakeLock(
+            PowerManager.PARTIAL_WAKE_LOCK,
+            "SDeck::RdpSessionWakeLock"
+        ).apply { acquire() }
+        
+        val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        wifiLock = wifiManager.createWifiLock(
+            WifiManager.WIFI_MODE_FULL_HIGH_PERF,
+            "SDeck::RdpSessionWifiLock"
+        ).apply { 
+            setReferenceCounted(false)
+            acquire() 
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        deviceName = intent?.getStringExtra(EXTRA_DEVICE_NAME) ?: "Remote Desktop"
+        
+        val notification = createNotification(deviceName)
+        
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or 
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+        
+        return START_STICKY
+    }
+
+    private fun createNotification(deviceName: String): Notification {
+        val mainIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val mainPendingIntent = PendingIntent.getActivity(
+            this, 0, mainIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        
+        val disconnectIntent = Intent(this, RdpSessionForegroundService::class.java).apply {
+            action = ACTION_DISCONNECT
+        }
+        val disconnectPendingIntent = PendingIntent.getService(
+            this, 1, disconnectIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("SDeck — $deviceName")
+            .setContentText(getString(R.string.session_running_notification))
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentIntent(mainPendingIntent)
+            .addAction(
+                R.drawable.ic_notification,
+                getString(R.string.disconnect),
+                disconnectPendingIntent
+            )
+            .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .build()
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "RDP Session",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Active remote desktop sessions"
+                setShowBadge(false)
+            }
+            
+            val notificationManager = getSystemService(NotificationManager::class.java)
+            notificationManager.createNotificationChannel(channel)
+        }
+    }
+
+    override fun onDestroy() {
+        wakeLock?.release()
+        wifiLock?.release()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        private const val CHANNEL_ID = "rdp_session_channel"
+        private const val NOTIFICATION_ID = 1001
+        private const val ACTION_DISCONNECT = "com.rdp.sync.ACTION_DISCONNECT"
+        const val EXTRA_DEVICE_NAME = "device_name"
+        
+        fun start(context: Context, deviceName: String) {
+            val intent = Intent(context, RdpSessionForegroundService::class.java).apply {
+                putExtra(EXTRA_DEVICE_NAME, deviceName)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+        
+        fun stop(context: Context) {
+            context.stopService(Intent(context, RdpSessionForegroundService::class.java))
+        }
+    }
+}
