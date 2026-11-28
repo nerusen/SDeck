@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -210,7 +211,7 @@ private fun ThemeSkeletonCard(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(0.5f)
-                .clip(SDeckShape.button)
+                .clip(SDeckShape.card)
         ) {
             Canvas(Modifier.fillMaxSize()) {
                 when (mode) {
@@ -310,7 +311,7 @@ private fun ThemeSkeletonCard(
             Box(
                 Modifier
                     .size(8.dp)
-                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .clip(CircleShape)
                     .background(c.accentPrimary)
             )
         } else {
