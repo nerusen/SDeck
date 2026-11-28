@@ -8,10 +8,16 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.rdp.sync.data.Device
 import com.rdp.sync.data.DeviceDao
+import com.rdp.sync.data.SavedGateway
+import com.rdp.sync.data.SavedGatewayDao
+import com.rdp.sync.data.SavedCredential
+import com.rdp.sync.data.SavedCredentialDao
 
-@Database(entities = [Device::class], version = 5, exportSchema = false)
+@Database(entities = [Device::class, SavedGateway::class, SavedCredential::class], version = 6, exportSchema = false)
 abstract class DeviceDatabase : RoomDatabase() {
     abstract fun deviceDao(): DeviceDao
+    abstract fun savedGatewayDao(): SavedGatewayDao
+    abstract fun savedCredentialDao(): SavedCredentialDao
 
     companion object {
         @Volatile
@@ -43,13 +49,39 @@ abstract class DeviceDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS saved_gateways (
+                        id TEXT PRIMARY KEY NOT NULL,
+                        name TEXT NOT NULL,
+                        hostname TEXT NOT NULL,
+                        port INTEGER NOT NULL DEFAULT 443,
+                        useSessionCredentials INTEGER NOT NULL DEFAULT 1,
+                        username TEXT NOT NULL DEFAULT '',
+                        password TEXT NOT NULL DEFAULT ''
+                    )
+                """.trimIndent())
+                
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS saved_credentials (
+                        id TEXT PRIMARY KEY NOT NULL,
+                        label TEXT NOT NULL,
+                        username TEXT NOT NULL,
+                        password TEXT NOT NULL,
+                        domain TEXT NOT NULL DEFAULT ''
+                    )
+                """.trimIndent())
+            }
+        }
+
         fun getDatabase(context: Context): DeviceDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
                     context.applicationContext,
                     DeviceDatabase::class.java,
                     "device_database"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
                 INSTANCE = instance
                 instance

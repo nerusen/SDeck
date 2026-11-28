@@ -9,10 +9,27 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.decodeFromString
 
 enum class AppThemeMode {
     LIGHT, DARK, SYSTEM
 }
+
+enum class SessionOrientation {
+    LANDSCAPE, PORTRAIT, AUTO
+}
+
+@Serializable
+data class ResolutionPreset(
+    val id: String,
+    val name: String,
+    val width: Int,
+    val height: Int,
+    val scalingPercent: Int
+)
 
 data class AppSettings(
     val allowDisplayAutoLock: Boolean = false,
@@ -20,7 +37,11 @@ data class AppSettings(
     val useScancodeInput: Boolean = false,
     val useTeamsOptimizations: Boolean = false,
     val useEnhancedTouchpadHandling: Boolean = true,
-    val themeMode: AppThemeMode = AppThemeMode.SYSTEM
+    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val sessionOrientation: SessionOrientation = SessionOrientation.LANDSCAPE,
+    val useHardwareAcceleration: Boolean = true,
+    val defaultResolutionMode: String = "MATCH_DEVICE",
+    val customResolutionPresets: List<ResolutionPreset> = emptyList()
 )
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "app_settings")
@@ -33,7 +54,13 @@ class AppSettingsStore(private val context: Context) {
         val USE_TEAMS_OPTIMIZATIONS = booleanPreferencesKey("use_teams_optimizations")
         val USE_ENHANCED_TOUCHPAD_HANDLING = booleanPreferencesKey("use_enhanced_touchpad_handling")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val SESSION_ORIENTATION = stringPreferencesKey("session_orientation")
+        val USE_HARDWARE_ACCELERATION = booleanPreferencesKey("use_hardware_acceleration")
+        val DEFAULT_RESOLUTION_MODE = stringPreferencesKey("default_resolution_mode")
+        val CUSTOM_RESOLUTION_PRESETS = stringPreferencesKey("custom_resolution_presets")
     }
+    
+    private val json = Json { ignoreUnknownKeys = true }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
         AppSettings(
@@ -44,7 +71,15 @@ class AppSettingsStore(private val context: Context) {
             useEnhancedTouchpadHandling = prefs[Keys.USE_ENHANCED_TOUCHPAD_HANDLING] ?: true,
             themeMode = prefs[Keys.THEME_MODE]?.let { name ->
                 AppThemeMode.entries.find { it.name == name }
-            } ?: AppThemeMode.SYSTEM
+            } ?: AppThemeMode.SYSTEM,
+            sessionOrientation = prefs[Keys.SESSION_ORIENTATION]?.let { name ->
+                SessionOrientation.entries.find { it.name == name }
+            } ?: SessionOrientation.LANDSCAPE,
+            useHardwareAcceleration = prefs[Keys.USE_HARDWARE_ACCELERATION] ?: true,
+            defaultResolutionMode = prefs[Keys.DEFAULT_RESOLUTION_MODE] ?: "MATCH_DEVICE",
+            customResolutionPresets = prefs[Keys.CUSTOM_RESOLUTION_PRESETS]?.let { jsonStr ->
+                try { json.decodeFromString<List<ResolutionPreset>>(jsonStr) } catch (_: Exception) { emptyList() }
+            } ?: emptyList()
         )
     }
 
@@ -70,5 +105,21 @@ class AppSettingsStore(private val context: Context) {
 
     suspend fun updateThemeMode(mode: AppThemeMode) {
         context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+    
+    suspend fun updateSessionOrientation(orientation: SessionOrientation) {
+        context.dataStore.edit { it[Keys.SESSION_ORIENTATION] = orientation.name }
+    }
+    
+    suspend fun updateUseHardwareAcceleration(value: Boolean) {
+        context.dataStore.edit { it[Keys.USE_HARDWARE_ACCELERATION] = value }
+    }
+    
+    suspend fun updateDefaultResolutionMode(mode: String) {
+        context.dataStore.edit { it[Keys.DEFAULT_RESOLUTION_MODE] = mode }
+    }
+    
+    suspend fun updateCustomResolutionPresets(presets: List<ResolutionPreset>) {
+        context.dataStore.edit { it[Keys.CUSTOM_RESOLUTION_PRESETS] = json.encodeToString(presets) }
     }
 }

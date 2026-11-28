@@ -15,12 +15,17 @@ import androidx.navigation.navArgument
 import com.rdp.sync.network.SharedDriveMode
 import com.rdp.sync.security.CertificateEndpoint
 import com.rdp.sync.storage.PhoneStorageAccess
+import com.rdp.sync.ui.screens.AboutScreen
+import com.rdp.sync.ui.screens.CredentialsSettingsScreen
 import com.rdp.sync.ui.screens.DeviceDetailScreen
 import com.rdp.sync.ui.screens.DeviceEditScreen
 import com.rdp.sync.ui.screens.DeviceListScreen
+import com.rdp.sync.ui.screens.DisplaySettingsScreen
+import com.rdp.sync.ui.screens.GatewaySettingsScreen
 import com.rdp.sync.ui.screens.GeneralSettingsScreen
 import com.rdp.sync.ui.screens.RdpConnectionScreen
 import com.rdp.sync.ui.screens.SettingsScreen
+import com.rdp.sync.ui.screens.TroubleshootingScreen
 import com.rdp.sync.viewmodel.DeviceViewModel
 
 @Composable
@@ -147,16 +152,36 @@ fun AppNavigation() {
             SettingsScreen(
                 onBack = { navController.popBackStack() },
                 onNavigateToGeneral = { navController.navigate("settings_general") },
-                onNavigateToDisplay = { /* Placeholder */ },
-                onNavigateToGateway = { /* Placeholder */ },
-                onNavigateToCredentials = { /* Placeholder */ },
-                onNavigateToTroubleshooting = { /* Placeholder */ },
-                onNavigateToAbout = { /* Placeholder */ }
+                onNavigateToDisplay = { navController.navigate("settings_display") },
+                onNavigateToGateway = { navController.navigate("settings_gateway") },
+                onNavigateToCredentials = { navController.navigate("settings_credentials") },
+                onNavigateToTroubleshooting = { navController.navigate("settings_troubleshooting") },
+                onNavigateToAbout = { navController.navigate("settings_about") }
             )
         }
         
         composable("settings_general") {
             GeneralSettingsScreen(onBack = { navController.popBackStack() })
+        }
+        
+        composable("settings_display") {
+            DisplaySettingsScreen(onBack = { navController.popBackStack() })
+        }
+        
+        composable("settings_gateway") {
+            GatewaySettingsScreen(onBack = { navController.popBackStack() })
+        }
+        
+        composable("settings_credentials") {
+            CredentialsSettingsScreen(onBack = { navController.popBackStack() })
+        }
+        
+        composable("settings_troubleshooting") {
+            TroubleshootingScreen(onBack = { navController.popBackStack() })
+        }
+        
+        composable("settings_about") {
+            AboutScreen(onBack = { navController.popBackStack() })
         }
     }
 }
