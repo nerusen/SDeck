@@ -30,11 +30,14 @@ import android.content.Context
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -52,6 +55,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -61,6 +65,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -356,6 +361,19 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     }
     DisposableEffect(input, trustGuard, attemptDriveGrant) { onDispose { attemptDriveGrant.requestRevocation(); trustGuard.invalidate(); input.shutdown() } }
 
+    fun reconnect() {
+        transferController?.close()
+        transferController = null
+        trustGuard.invalidate()
+        pendingTrust = null
+        desktopView?.hideKeyboard()
+        input.shutdown()
+        isConnected = false
+        autoReconnectCountdown = -1
+        autoReconnectAttempts = 0
+        attempt++
+    }
+
     LaunchedEffect(autoReconnectCountdown) {
         if (autoReconnectCountdown > 0) {
             delay(1000)
@@ -375,16 +393,6 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
             .putBoolean("adaptive_quality", value.adaptive)
             .putBoolean("hardware_decode", value.hardwareDecode).apply()
         if (hwChanged && isConnected) reconnectRequired = true
-    }
-    fun reconnect() {
-        transferController?.close()
-        transferController = null
-        trustGuard.invalidate()
-        pendingTrust = null
-        desktopView?.hideKeyboard()
-        input.shutdown()
-        isConnected = false
-        attempt++
     }
     val registryOwner = LocalActivityResultRegistryOwner.current
     val legacyDrivePermLauncher = if (registryOwner != null) {
