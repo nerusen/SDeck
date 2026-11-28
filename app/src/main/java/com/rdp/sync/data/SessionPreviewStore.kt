@@ -73,4 +73,19 @@ object SessionPreviewStore {
             null
         }
     }
+    
+    fun clearAll(context: Context) {
+        try {
+            val dir = File(context.filesDir, DIR_NAME)
+            if (dir.exists()) {
+                dir.listFiles()?.forEach { it.delete() }
+            }
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .clear()
+                .apply()
+        } catch (e: Exception) {
+            // Silent fail
+        }
+    }
 }

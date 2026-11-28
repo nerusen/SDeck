@@ -76,6 +76,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     lint {
         // Compose lint detectors crash with this AGP/Compose combo on JDK 21.

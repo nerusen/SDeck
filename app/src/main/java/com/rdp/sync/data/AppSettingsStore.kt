@@ -9,10 +9,6 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.decodeFromString
 
 enum class AppThemeMode {
     LIGHT, DARK, SYSTEM
@@ -22,7 +18,6 @@ enum class SessionOrientation {
     LANDSCAPE, PORTRAIT, AUTO
 }
 
-@Serializable
 data class ResolutionPreset(
     val id: String,
     val name: String,
@@ -59,8 +54,6 @@ class AppSettingsStore(private val context: Context) {
         val DEFAULT_RESOLUTION_MODE = stringPreferencesKey("default_resolution_mode")
         val CUSTOM_RESOLUTION_PRESETS = stringPreferencesKey("custom_resolution_presets")
     }
-    
-    private val json = Json { ignoreUnknownKeys = true }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
         AppSettings(
@@ -78,9 +71,25 @@ class AppSettingsStore(private val context: Context) {
             useHardwareAcceleration = prefs[Keys.USE_HARDWARE_ACCELERATION] ?: true,
             defaultResolutionMode = prefs[Keys.DEFAULT_RESOLUTION_MODE] ?: "MATCH_DEVICE",
             customResolutionPresets = prefs[Keys.CUSTOM_RESOLUTION_PRESETS]?.let { jsonStr ->
-                try { json.decodeFromString<List<ResolutionPreset>>(jsonStr) } catch (_: Exception) { emptyList() }
+                try { decodePresetList(jsonStr) } catch (_: Exception) { emptyList() }
             } ?: emptyList()
         )
+    }
+    
+    private fun encodePresetList(presets: List<ResolutionPreset>): String {
+        return presets.joinToString("|") { "${it.id},${it.name},${it.width},${it.height},${it.scalingPercent}" }
+    }
+    
+    private fun decodePresetList(encoded: String): List<ResolutionPreset> {
+        if (encoded.isBlank()) return emptyList()
+        return encoded.split("|").mapNotNull { entry ->
+            val parts = entry.split(",")
+            if (parts.size == 5) {
+                try {
+                    ResolutionPreset(parts[0], parts[1], parts[2].toInt(), parts[3].toInt(), parts[4].toInt())
+                } catch (_: Exception) { null }
+            } else null
+        }
     }
 
     suspend fun updateAllowDisplayAutoLock(value: Boolean) {
@@ -120,6 +129,6 @@ class AppSettingsStore(private val context: Context) {
     }
     
     suspend fun updateCustomResolutionPresets(presets: List<ResolutionPreset>) {
-        context.dataStore.edit { it[Keys.CUSTOM_RESOLUTION_PRESETS] = json.encodeToString(presets) }
+        context.dataStore.edit { it[Keys.CUSTOM_RESOLUTION_PRESETS] = encodePresetList(presets) }
     }
 }
