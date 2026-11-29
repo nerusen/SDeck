@@ -28,7 +28,7 @@ object DisplayPolicy {
     const val MAX_DIMENSION = 4096
     const val MAX_PIXELS = 8_388_608
 
-    /** Manual modes are exact when adaptive is off. Fit mode always preserves the view aspect. */
+    /** Desktop resolution is profile-based; fitting to the view is handled by the local renderer. */
     fun resolve(
         viewportWidth: Int,
         viewportHeight: Int,
@@ -38,17 +38,13 @@ object DisplayPolicy {
         profileHeight: Int = 720
     ): DesktopSize {
         val source = when (settings.resolution) {
-            ResolutionMode.FIT_WINDOW -> DesktopSize(viewportWidth, viewportHeight)
+            ResolutionMode.FIT_WINDOW -> DesktopSize(profileWidth, profileHeight)
             ResolutionMode.PROFILE -> DesktopSize(profileWidth, profileHeight)
             ResolutionMode.HD -> DesktopSize(1280, 720)
             ResolutionMode.FULL_HD -> DesktopSize(1920, 1080)
         }
         val quality = if (settings.adaptive) DisplayQuality.entries[minOf(adaptiveQuality.ordinal, settings.quality.ordinal)] else settings.quality
-        val scale = when {
-            settings.resolution == ResolutionMode.FIT_WINDOW -> quality.pixelScale
-            settings.adaptive -> quality.pixelScale / settings.quality.pixelScale
-            else -> 1.0
-        }
+        val scale = if (settings.adaptive) quality.pixelScale / settings.quality.pixelScale else 1.0
         return boundedSize(source.width, source.height, scale.coerceAtMost(1.0))
     }
 

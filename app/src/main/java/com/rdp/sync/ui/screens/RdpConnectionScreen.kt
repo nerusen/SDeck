@@ -77,6 +77,7 @@ import com.rdp.sync.data.SessionPreviewStore
 import com.rdp.sync.display.DisplayQuality
 import com.rdp.sync.display.ResolutionMode
 import com.rdp.sync.display.SessionDisplaySettings
+import com.rdp.sync.display.DeviceDisplayResolution
 import com.rdp.sync.network.CertificateChallenge
 import com.rdp.sync.network.RdpConnector
 import com.rdp.sync.security.AndroidCertificatePinStorage
@@ -120,6 +121,7 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 // Prevent a canceled screen's asynchronous teardown from disconnecting its successor.
@@ -288,30 +290,21 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         sessionOwnership.withLock {
             try {
                 RdpConnector.configureDisplay(latestSettings)
-                // Task 4: Calculate correct dimensions for target orientation
-                val targetOrientation = when (device.orientationOverride) {
-                    "LANDSCAPE" -> Configuration.ORIENTATION_LANDSCAPE
-                    "PORTRAIT" -> Configuration.ORIENTATION_PORTRAIT
-                    "AUTO" -> configuration.orientation
-                    else -> when (appSettings.sessionOrientation.name) {
-                        "LANDSCAPE" -> Configuration.ORIENTATION_LANDSCAPE
-                        "PORTRAIT" -> Configuration.ORIENTATION_PORTRAIT
-                        else -> configuration.orientation
+                val connectionAppSettings = app.settingsStore.settings.first()
+                val targetLandscape = when (device.orientationOverride) {
+                    "LANDSCAPE" -> true
+                    "PORTRAIT" -> false
+                    "AUTO" -> configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                    else -> when (connectionAppSettings.sessionOrientation.name) {
+                        "LANDSCAPE" -> true
+                        "PORTRAIT" -> false
+                        else -> configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
                     }
                 }
-                
-                val (resolvedWidth, resolvedHeight) = if (device.width == viewportSize.width && device.height == viewportSize.height) {
-                    // "Match this device" - swap dimensions to match target orientation
-                    if (targetOrientation == Configuration.ORIENTATION_LANDSCAPE) {
-                        maxOf(viewportSize.width, viewportSize.height) to minOf(viewportSize.width, viewportSize.height)
-                    } else {
-                        minOf(viewportSize.width, viewportSize.height) to maxOf(viewportSize.width, viewportSize.height)
-                    }
-                } else {
-                    device.width to device.height
-                }
-                
-                val size = RdpConnector.resolveDisplay(viewportSize.width, viewportSize.height, resolvedWidth, resolvedHeight)
+                val profileDisplay = DeviceDisplayResolution.resolve(context, device, connectionAppSettings, targetLandscape)
+                val size = RdpConnector.resolveDisplay(
+                    viewportSize.width, viewportSize.height, profileDisplay.size.width, profileDisplay.size.height
+                )
                 status = context.getString(R.string.connecting_size, size.width, size.height)
                 val expectedFingerprint = withContext(Dispatchers.IO) { trustStore.fingerprint(connectionEndpoint) }
                 val connectionUsername = device.username
@@ -330,7 +323,8 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                             hardwareDecode = hwDecode && !compatibility,
                             clipboardSync = device.clipboardSync,
                             remoteAudio = device.remoteAudio,
-                            adminMode = device.adminMode
+                            adminMode = device.adminMode,
+                            scalingPercent = profileDisplay.scalingPercent
                         )
                         connected to RdpConnector.sessionGeneration()
                     }
@@ -376,8 +370,21 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                         if (!previouslyConnected) {
                             RdpSessionForegroundService.start(context.applicationContext, device.name)
                         }
+                        val liveLandscape = when (device.orientationOverride) {
+                            "LANDSCAPE" -> true
+                            "PORTRAIT" -> false
+                            else -> when (connectionAppSettings.sessionOrientation.name) {
+                                "LANDSCAPE" -> true
+                                "PORTRAIT" -> false
+                                else -> configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                            }
+                        }
+                        val liveProfile = DeviceDisplayResolution.resolve(context, device, connectionAppSettings, liveLandscape)
                         val display = withContext(Dispatchers.IO) {
-                            RdpConnector.updateDisplay(viewportSize.width, viewportSize.height, device.width, device.height)
+                            RdpConnector.updateDisplay(
+                                viewportSize.width, viewportSize.height,
+                                liveProfile.size.width, liveProfile.size.height, liveProfile.scalingPercent
+                            )
                         }
                         displaySummary = display.summary
                         adaptiveReason = display.adaptiveReason

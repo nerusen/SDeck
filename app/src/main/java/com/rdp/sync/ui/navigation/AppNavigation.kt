@@ -84,6 +84,8 @@ fun AppNavigation() {
                         rdpServerName = device.rdpServerName,
                         width = device.width,
                         height = device.height,
+                        desktopScaleFactor = device.desktopScaleFactor,
+                        resolutionMode = device.resolutionMode,
                         onSaved = { navController.popBackStack() }
                     )
                 },

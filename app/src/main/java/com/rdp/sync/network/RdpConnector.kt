@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import android.util.Log
 import android.os.SystemClock
+import java.nio.ByteBuffer
 import android.content.ClipboardManager
 import android.content.ClipData
 import android.os.Handler
@@ -29,6 +30,7 @@ object RdpConnector {
     external fun nativeConnect6(host: String, port: Int, username: String, password: String, domain: String, serverName: String, width: Int, height: Int, enableTouchInput: Boolean, compatMode: Boolean, expectedFingerprint: String, fileTransferEnabled: Boolean): Int
     external fun nativeConnect7(host: String, port: Int, username: String, password: String, domain: String, serverName: String, width: Int, height: Int, enableTouchInput: Boolean, compatMode: Boolean, expectedFingerprint: String, fileTransferEnabled: Boolean, sharedSpaceMode: Int): Int
     external fun nativeConnect8(host: String, port: Int, username: String, password: String, domain: String, serverName: String, width: Int, height: Int, enableTouchInput: Boolean, compatMode: Boolean, expectedFingerprint: String, fileTransferEnabled: Boolean, sharedSpaceMode: Int, hardwareDecode: Boolean, clipboardSync: Boolean, remoteAudio: Boolean, adminMode: Boolean): Int
+    external fun nativeConnect9(host: String, port: Int, username: String, password: String, domain: String, serverName: String, width: Int, height: Int, enableTouchInput: Boolean, compatMode: Boolean, expectedFingerprint: String, fileTransferEnabled: Boolean, sharedSpaceMode: Int, hardwareDecode: Boolean, clipboardSync: Boolean, remoteAudio: Boolean, adminMode: Boolean, scalingPercent: Int): Int
     external fun nativeSetPhoneStorageRoot(path: String): Boolean
     external fun nativeSharedDriveState(): LongArray
     external fun nativeSharedDriveRevoke(expectedGeneration: Long): Int
@@ -95,6 +97,7 @@ object RdpConnector {
     external fun nativeGetWidth(): Int
     external fun nativeGetHeight(): Int
     external fun nativeRequestResize(width: Int, height: Int, desktopScale: Int): Int
+    external fun nativeRequestDisplayResize(width: Int, height: Int, scalingPercent: Int): Int
     external fun nativeGetDisplayControlState(): Int
     external fun nativeGetTelemetry(): LongArray
     external fun nativeSendMouseButton(x: Int, y: Int, button: Int, down: Boolean): Int
@@ -129,6 +132,29 @@ object RdpConnector {
     private var cachedFrameId = 0L
     private val dirtyScratch = IntArray(4)
     private val frameLock = Any()
+    data class CursorSnapshot(
+        val bitmap: Bitmap?,
+        val hotSpotX: Int,
+        val hotSpotY: Int,
+        val visible: Boolean,
+        val useDefaultCursor: Boolean,
+        val hasServerBitmap: Boolean,
+        val positionReceived: Boolean,
+        val desktopX: Float,
+        val desktopY: Float,
+        val revision: Long
+    )
+    private val cursorLock = Any()
+    private var cursorBitmap: Bitmap? = null
+    private var cursorHotSpotX = 0
+    private var cursorHotSpotY = 0
+    private var cursorVisible = true
+    private var useDefaultCursor = true
+    private var hasServerCursorBitmap = false
+    private var serverCursorPositionReceived = false
+    private var cursorDesktopX = 0f
+    private var cursorDesktopY = 0f
+    private var cursorRevision = 0L
 
     @Volatile var rdpeiConnected = false
     @Volatile var rdpeiDisabled = false
@@ -178,7 +204,13 @@ object RdpConnector {
     @Synchronized fun resolveDisplay(viewWidth: Int, viewHeight: Int, profileWidth: Int = 1280, profileHeight: Int = 720): DesktopSize =
         DisplayPolicy.resolve(viewWidth, viewHeight, displaySettings, adaptiveController.quality, profileWidth, profileHeight)
 
-    @Synchronized fun updateDisplay(viewWidth: Int, viewHeight: Int, profileWidth: Int = 1280, profileHeight: Int = 720): DisplayStatus {
+    @Synchronized fun updateDisplay(
+        viewWidth: Int,
+        viewHeight: Int,
+        profileWidth: Int = 1280,
+        profileHeight: Int = 720,
+        scalingPercent: Int = 100
+    ): DisplayStatus {
         val now = SystemClock.elapsedRealtime()
         val stats = safeNative("telemetry", longArrayOf()) { nativeGetTelemetry() }
         val frames = (renderFrames - lastSampleFrames).coerceAtLeast(0)
@@ -194,7 +226,9 @@ object RdpConnector {
             DesktopSize(stats[8].toInt(), stats[9].toInt()) else lastDisplayStatus.actual
         val desired = resolveDisplay(viewWidth, viewHeight, profileWidth, profileHeight)
         val capability = safeNative("displayControl", 0) { nativeGetDisplayControlState() }
-        resizeCoordinator.update(now, desired, actual, capability) { nativeRequestResize(it.width, it.height, 100) }
+        resizeCoordinator.update(now, desired, actual, capability) {
+            nativeRequestDisplayResize(it.width, it.height, scalingPercent.coerceIn(100, 500))
+        }
         val unsupported = capability < 0 || (capability != 2 && now - connectedAtMillis > 8_000)
         val network = if (sample.networkSampleAgeMillis?.let { it <= 10_000 } == true && sample.rttMillis != null)
             " · RTT ${sample.rttMillis} ms" else if (displaySettings.adaptive) " · 网络测量不可用 / 等待中" else ""
@@ -214,7 +248,7 @@ object RdpConnector {
 
     data class FrameBitmap(val bitmap: Bitmap, val frameId: Long, val dirtyRect: Rect)
 
-    fun connectDevice(host: String, port: Int, username: String, password: String, domain: String, rdpServerName: String = "", width: Int = 1280, height: Int = 720, enableTouchInput: Boolean = true, compatibilityMode: Boolean = false, expectedFingerprint: String = "", fileTransferEnabled: Boolean = false, sharedDriveMode: SharedDriveMode = SharedDriveMode.OFF, hardwareDecode: Boolean = false, clipboardSync: Boolean = true, remoteAudio: Boolean = true, adminMode: Boolean = false): Boolean {
+    fun connectDevice(host: String, port: Int, username: String, password: String, domain: String, rdpServerName: String = "", width: Int = 1280, height: Int = 720, enableTouchInput: Boolean = true, compatibilityMode: Boolean = false, expectedFingerprint: String = "", fileTransferEnabled: Boolean = false, sharedDriveMode: SharedDriveMode = SharedDriveMode.OFF, hardwareDecode: Boolean = false, clipboardSync: Boolean = true, remoteAudio: Boolean = true, adminMode: Boolean = false, scalingPercent: Int = 100): Boolean {
         if (!nativeInitialized) {
             lastKotlinError = "远程桌面运行目录未初始化，请重新打开应用并检查本机存储空间。"
             return false
@@ -222,6 +256,7 @@ object RdpConnector {
         return try {
             lastKotlinError = ""
             resetFrameCache()
+            resetCursorState()
             synchronized(this) {
                 resizeCoordinator.reset()
                 adaptiveController.reset(displaySettings.quality)
@@ -248,10 +283,10 @@ object RdpConnector {
             } else if (effectiveDriveMode == SharedDriveMode.OFF && ctx != null) {
                 nativeSetPhoneStorageRoot("")
             }
-            val result = nativeConnect8(
+            val result = nativeConnect9(
                 host.trim(), port, username.trim(), password, domain.trim(), rdpServerName.trim(),
                 width, height, enableTouchInput, compatibilityMode, expectedFingerprint, fileTransferEnabled, effectiveDriveMode.nativeValue,
-                !compatibilityMode && hardwareDecode, clipboardSync, remoteAudio, adminMode
+                !compatibilityMode && hardwareDecode, clipboardSync, remoteAudio, adminMode, scalingPercent.coerceIn(100, 500)
             )
             Log.d(TAG, "Connect result: $result")
             result == 1
@@ -274,6 +309,7 @@ object RdpConnector {
     fun disconnect(): Int {
         rdpeiConnected = false
         clipboardSyncEnabled = false
+        resetCursorState()
         return safeNative("disconnect", -1) { nativeDisconnect() }
     }
 
@@ -338,6 +374,58 @@ object RdpConnector {
 
     fun getWidth(): Int = safeNative("getWidth", 1280) { nativeGetWidth().coerceIn(1, DisplayPolicy.MAX_DIMENSION) }
     fun getHeight(): Int = safeNative("getHeight", 720) { nativeGetHeight().coerceIn(1, DisplayPolicy.MAX_DIMENSION) }
+
+    fun cursorSnapshot(): CursorSnapshot = synchronized(cursorLock) {
+        CursorSnapshot(
+            cursorBitmap, cursorHotSpotX, cursorHotSpotY, cursorVisible, useDefaultCursor,
+            hasServerCursorBitmap, serverCursorPositionReceived, cursorDesktopX, cursorDesktopY,
+            cursorRevision
+        )
+    }
+
+    fun onCursorShapeUpdated(rgbaBytes: ByteArray, width: Int, height: Int, hotSpotX: Int, hotSpotY: Int) {
+        val expectedBytes = width.toLong() * height * 4
+        if (width !in 1..1024 || height !in 1..1024 || expectedBytes != rgbaBytes.size.toLong()) {
+            Log.e(TAG, "Ignoring invalid server cursor dimensions or RGBA buffer")
+            return
+        }
+        val decoded = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        decoded.copyPixelsFromBuffer(ByteBuffer.wrap(rgbaBytes))
+        synchronized(cursorLock) {
+            cursorBitmap = decoded
+            cursorHotSpotX = hotSpotX.coerceIn(0, width - 1)
+            cursorHotSpotY = hotSpotY.coerceIn(0, height - 1)
+            hasServerCursorBitmap = true
+            useDefaultCursor = false
+            cursorVisible = true
+            cursorRevision++
+        }
+    }
+
+    fun onCursorHidden() {
+        synchronized(cursorLock) {
+            cursorVisible = false
+            useDefaultCursor = false
+            cursorRevision++
+        }
+    }
+
+    fun onCursorDefault() {
+        synchronized(cursorLock) {
+            cursorVisible = true
+            useDefaultCursor = true
+            cursorRevision++
+        }
+    }
+
+    fun onCursorPositionUpdated(x: Int, y: Int) {
+        synchronized(cursorLock) {
+            cursorDesktopX = x.toFloat()
+            cursorDesktopY = y.toFloat()
+            serverCursorPositionReceived = true
+            cursorRevision++
+        }
+    }
 
     fun getFrameBitmap(): Bitmap? = pollFrameBitmap()?.bitmap ?: cachedBitmap
 
@@ -468,6 +556,19 @@ object RdpConnector {
     fun <T> withFrameLock(block: () -> T): T = synchronized(frameLock) { block() }
 
     private fun resetFrameCache() = synchronized(frameLock) { cachedBitmap = null; cachedFrameId = 0L }
+
+    private fun resetCursorState() = synchronized(cursorLock) {
+        cursorBitmap = null
+        cursorHotSpotX = 0
+        cursorHotSpotY = 0
+        cursorVisible = true
+        useDefaultCursor = true
+        hasServerCursorBitmap = false
+        serverCursorPositionReceived = false
+        cursorDesktopX = 0f
+        cursorDesktopY = 0f
+        cursorRevision++
+    }
 
     private inline fun <T> safeNative(name: String, fallback: T, block: () -> T): T {
         return try { block() } catch (e: Throwable) { Log.e(TAG, "$name failed", e); fallback }

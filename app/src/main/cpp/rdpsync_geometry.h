@@ -17,9 +17,10 @@ static inline int rdpsync_valid_frame_size(int width, int height) {
         (uint64_t)width * (uint64_t)height <= RDPSYNC_MAX_PIXELS;
 }
 static inline int rdpsync_valid_size(int width, int height) {
-    /* Only MS-RDPEDISP requests require even width and minimum 200. Legacy
-     * servers can return a safe odd-width desktop; do not disconnect those. */
-    return width >= 200 && height >= 200 && !(width & 1) && rdpsync_valid_frame_size(width, height);
+    /* Only MS-RDPEDISP requests require even dimensions and minimum 200.
+     * Legacy servers can return a safe odd-width desktop; do not disconnect those. */
+    return width >= 200 && height >= 200 && !(width & 1) && !(height & 1) &&
+        rdpsync_valid_frame_size(width, height);
 }
 static inline int rdpsync_clip_rect(RdpDirtyRect* rect, int width, int height) {
     int64_t right = (int64_t)rect->x + rect->width;

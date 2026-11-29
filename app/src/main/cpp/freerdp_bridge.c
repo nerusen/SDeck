@@ -33,6 +33,7 @@
 #include <freerdp/client/rdpei.h>
 #include <freerdp/client/disp.h>
 #include <freerdp/channels/rdpei.h>
+#include <freerdp/codec/color.h>
 #include <freerdp/autodetect.h>
 #include <winpr/synch.h>
 #include "rdpsync_geometry.h"
@@ -114,6 +115,10 @@ struct RdpSession {
     int disp_state; /* -1 disabled, 0 unnegotiated, 1 waiting caps, 2 ready, -2 failed */
     uint64_t max_monitor_area;
     int resize_pending, resize_width, resize_height, resize_scale;
+    int target_width, target_height, scaling_percent;
+    JavaVM* java_vm;
+    jobject java_connector;
+    jmethodID cursor_shape_updated, cursor_hidden, cursor_default, cursor_position_updated;
     int touch_available;
     RdpgfxClientContext* gfx;
     RdpTransfer* transfer;
@@ -445,30 +450,149 @@ static void gfx_detach(RdpSession* s, RdpgfxClientContext* gfx) {
 }
 
 // ====== Pointer handling ======
-typedef struct { rdpPointer pointer; size_t size; void* data; } AppPointer;
+typedef struct {
+    rdpPointer pointer;
+    uint8_t* rgbaData;
+    size_t rgbaSize;
+} AppPointer;
 
-static BOOL ptr_New(rdpContext* context, rdpPointer* pointer) {
-    AppPointer* p = (AppPointer*)pointer;
-    if(!p||!context->gdi) return FALSE;
-    p->size = 4ULL * pointer->width * pointer->height;
-    p->data = winpr_aligned_malloc(p->size, 16);
-    if(!p->data) return FALSE;
-    if(!freerdp_image_copy_from_pointer_data(p->data,PIXEL_FORMAT_BGRA32,0,0,0,
-        pointer->width,pointer->height,pointer->xorMaskData,pointer->lengthXorMask,
-        pointer->andMaskData,pointer->lengthAndMask,pointer->xorBpp,&context->gdi->palette))
-    { winpr_aligned_free(p->data); p->data=NULL; return FALSE; }
+static JNIEnv* session_jni_env(RdpSession* session, int* attached) {
+    JNIEnv* env = NULL;
+    *attached = 0;
+    if (!session || !session->java_vm) return NULL;
+    jint result = (*session->java_vm)->GetEnv(session->java_vm, (void**)&env, JNI_VERSION_1_6);
+    if (result == JNI_EDETACHED) {
+        if ((*session->java_vm)->AttachCurrentThread(session->java_vm, (void**)&env, NULL) != JNI_OK)
+            return NULL;
+        *attached = 1;
+    } else if (result != JNI_OK) {
+        return NULL;
+    }
+    return env;
+}
+
+static void session_jni_done(RdpSession* session, int attached) {
+    if (attached && session && session->java_vm)
+        (void)(*session->java_vm)->DetachCurrentThread(session->java_vm);
+}
+
+static void session_release_java(RdpSession* session) {
+    if (!session || !session->java_connector) return;
+    int attached = 0;
+    JNIEnv* env = session_jni_env(session, &attached);
+    if (env) (*env)->DeleteGlobalRef(env, session->java_connector);
+    session->java_connector = NULL;
+    session_jni_done(session, attached);
+}
+
+static BOOL cursor_callback_failed(JNIEnv* env, RdpSession* session, const char* callback) {
+    if (!(*env)->ExceptionCheck(env)) return FALSE;
+    LOGE("JNI cursor callback failed: %s", callback);
+    (*env)->ExceptionDescribe(env);
+    (*env)->ExceptionClear(env);
+    s_error(session, "远程鼠标指针渲染失败");
     return TRUE;
 }
-static void ptr_Free(rdpContext* context, rdpPointer* pointer) {
-    AppPointer* p = (AppPointer*)pointer;
-    if(p&&p->data){winpr_aligned_free(p->data);p->data=NULL;}
+
+static BOOL ptr_New(rdpContext* context, rdpPointer* pointer) {
+    AppPointer* custom = (AppPointer*)pointer;
+    if (!custom || !context || !context->gdi || !pointer->width || !pointer->height)
+        return FALSE;
+    const uint64_t pixels = (uint64_t)pointer->width * pointer->height;
+    if (pixels > (1024U * 1024U) || pixels > SIZE_MAX / 4) return FALSE;
+    custom->rgbaSize = (size_t)pixels * 4;
+    custom->rgbaData = malloc(custom->rgbaSize);
+    if (!custom->rgbaData) return FALSE;
+    if (!freerdp_image_copy_from_pointer_data(
+            custom->rgbaData, PIXEL_FORMAT_RGBA32, 0, 0, 0, pointer->width, pointer->height,
+            pointer->xorMaskData, pointer->lengthXorMask, pointer->andMaskData,
+            pointer->lengthAndMask, pointer->xorBpp, &context->gdi->palette)) {
+        free(custom->rgbaData);
+        custom->rgbaData = NULL;
+        custom->rgbaSize = 0;
+        return FALSE;
+    }
+    return TRUE;
 }
-static BOOL ptr_Set(rdpContext* context, rdpPointer* pointer) { (void)context;(void)pointer; return TRUE; }
-static BOOL ptr_SetNull(rdpContext* context) { (void)context; return TRUE; }
-static BOOL ptr_SetDefault(rdpContext* context) { (void)context; return TRUE; }
-static BOOL ptr_SetPosition(rdpContext* context, UINT32 x, UINT32 y) { (void)context;(void)x;(void)y; return TRUE; }
+
+static void ptr_Free(rdpContext* context, rdpPointer* pointer) {
+    (void)context;
+    AppPointer* custom = (AppPointer*)pointer;
+    if (custom) {
+        free(custom->rgbaData);
+        custom->rgbaData = NULL;
+        custom->rgbaSize = 0;
+    }
+}
+
+static BOOL ptr_Set(rdpContext* context, rdpPointer* pointer) {
+    AppPointer* custom = (AppPointer*)pointer;
+    RdpSession* session = s_from_ctx(context);
+    if (!custom || !custom->rgbaData || !session || !session->java_connector ||
+        !session->cursor_shape_updated || custom->rgbaSize > INT32_MAX)
+        return FALSE;
+    int attached = 0;
+    JNIEnv* env = session_jni_env(session, &attached);
+    if (!env) return FALSE;
+    jbyteArray pixels = (*env)->NewByteArray(env, (jsize)custom->rgbaSize);
+    BOOL ok = pixels != NULL;
+    if (ok) {
+        (*env)->SetByteArrayRegion(env, pixels, 0, (jsize)custom->rgbaSize,
+                                  (const jbyte*)custom->rgbaData);
+        if (!(*env)->ExceptionCheck(env))
+            (*env)->CallVoidMethod(env, session->java_connector, session->cursor_shape_updated,
+                                   pixels, (jint)pointer->width, (jint)pointer->height,
+                                   (jint)pointer->xPos, (jint)pointer->yPos);
+        ok = !cursor_callback_failed(env, session, "shape");
+        (*env)->DeleteLocalRef(env, pixels);
+    } else {
+        (void)cursor_callback_failed(env, session, "shape-allocation");
+    }
+    session_jni_done(session, attached);
+    return ok;
+}
+
+static BOOL ptr_SetNull(rdpContext* context) {
+    RdpSession* session = s_from_ctx(context);
+    if (!session || !session->java_connector || !session->cursor_hidden) return FALSE;
+    int attached = 0;
+    JNIEnv* env = session_jni_env(session, &attached);
+    if (!env) return FALSE;
+    (*env)->CallVoidMethod(env, session->java_connector, session->cursor_hidden);
+    const BOOL ok = !cursor_callback_failed(env, session, "hidden");
+    session_jni_done(session, attached);
+    return ok;
+}
+
+static BOOL ptr_SetDefault(rdpContext* context) {
+    RdpSession* session = s_from_ctx(context);
+    if (!session || !session->java_connector || !session->cursor_default) return FALSE;
+    int attached = 0;
+    JNIEnv* env = session_jni_env(session, &attached);
+    if (!env) return FALSE;
+    (*env)->CallVoidMethod(env, session->java_connector, session->cursor_default);
+    const BOOL ok = !cursor_callback_failed(env, session, "default");
+    session_jni_done(session, attached);
+    return ok;
+}
+
+static BOOL ptr_SetPosition(rdpContext* context, UINT32 x, UINT32 y) {
+    RdpSession* session = s_from_ctx(context);
+    if (!session || !session->java_connector || !session->cursor_position_updated ||
+        x > INT32_MAX || y > INT32_MAX)
+        return FALSE;
+    int attached = 0;
+    JNIEnv* env = session_jni_env(session, &attached);
+    if (!env) return FALSE;
+    (*env)->CallVoidMethod(env, session->java_connector, session->cursor_position_updated,
+                           (jint)x, (jint)y);
+    const BOOL ok = !cursor_callback_failed(env, session, "position");
+    session_jni_done(session, attached);
+    return ok;
+}
 
 static BOOL register_pointer(rdpGraphics* graphics) {
+    if (!graphics) return FALSE;
     rdpPointer pointer = {0};
     pointer.size = sizeof(AppPointer);
     pointer.New = ptr_New;
@@ -492,11 +616,35 @@ static UINT display_caps(DispClientContext* disp, UINT32 count, UINT32 factor_a,
     if (count && area > RDPSYNC_MAX_PIXELS / count) area = RDPSYNC_MAX_PIXELS;
     else area *= count;
     s->max_monitor_area = area;
-    s->disp_state = count && factor_a && factor_b ? 2 : -2;
     pthread_mutex_unlock(&s->mutex);
     s_diag(s, "display-control=caps-received");
+    if (!count || !factor_a || !factor_b || !disp->SendMonitorLayout ||
+        (uint64_t)s->target_width * s->target_height > area) {
+        pthread_mutex_lock(&s->mutex);
+        s->disp_state = -2;
+        pthread_mutex_unlock(&s->mutex);
+        s_diag(s, "display-control=initial-layout-rejected");
+        return CHANNEL_RC_OK;
+    }
+    DISPLAY_CONTROL_MONITOR_LAYOUT layout = {0};
+    layout.Flags = DISPLAY_CONTROL_MONITOR_PRIMARY;
+    layout.Left = 0;
+    layout.Top = 0;
+    layout.Width = (UINT32)s->target_width;
+    layout.Height = (UINT32)s->target_height;
+    layout.PhysicalWidth = (UINT32)s->target_width;
+    layout.PhysicalHeight = (UINT32)s->target_height;
+    layout.Orientation = (s->target_width >= s->target_height) ? ORIENTATION_LANDSCAPE : ORIENTATION_PORTRAIT;
+    layout.DesktopScaleFactor = (UINT32)s->scaling_percent;
+    layout.DeviceScaleFactor = (UINT32)s->scaling_percent;
+    const UINT result = disp->SendMonitorLayout(disp, 1, &layout);
+    pthread_mutex_lock(&s->mutex);
+    s->disp_state = result == CHANNEL_RC_OK ? 2 : -2;
+    pthread_mutex_unlock(&s->mutex);
+    if (result != CHANNEL_RC_OK) s_diag(s, "display-control=initial-layout-send-failed");
+    else s_diag(s, "display-control=initial-layout-sent");
     SetEvent(s->wake_event);
-    return CHANNEL_RC_OK;
+    return result;
 }
 static BOOL network_characteristics(rdpAutoDetect* autodetect, RDP_TRANSPORT_TYPE transport,
     UINT16 sequence, const rdpNetworkCharacteristicsResult* result) {
@@ -607,8 +755,15 @@ static BOOL receive_channel_data(freerdp* instance, UINT16 id, const BYTE* data,
 }
 static BOOL pre_connect(freerdp* instance) {
     RdpSession* s = s_from_ctx(instance->context);
+    rdpSettings* settings = instance->context->settings;
     if (s) {
         s_diag(s, "connection=pre-connect");
+        if (!freerdp_settings_set_uint32(settings, FreeRDP_ColorPointerCacheSize, 128) ||
+            !freerdp_settings_set_uint32(settings, FreeRDP_PointerCacheSize, 128) ||
+            !freerdp_settings_set_uint32(settings, FreeRDP_LargePointerFlag,
+                LARGE_POINTER_FLAG_96x96 | LARGE_POINTER_FLAG_384x384) ||
+            !freerdp_settings_set_bool(settings, FreeRDP_SupportDisplayControl, s->disp_state != -1))
+            return FALSE;
         if (instance->ReceiveChannelData != receive_channel_data) {
             s->receive_channel_data = instance->ReceiveChannelData;
             instance->ReceiveChannelData = receive_channel_data;
@@ -806,8 +961,8 @@ static BOOL configure_security(rdpSettings* settings) {
 }
 /* The real connect path and Android's offline runtime gate MUST use identical
  * display/channel options, otherwise a missing addin goes undetected by smoke. */
-static BOOL configure_session_profile(rdpSettings* settings, int width, int height, BOOL touch, BOOL compatibility,
-    BOOL clipboard_sync, BOOL remote_audio) {
+static BOOL configure_session_profile(rdpSettings* settings, int width, int height, int scaling_percent,
+    BOOL touch, BOOL compatibility, BOOL clipboard_sync, BOOL remote_audio) {
 #define PROFILE_SETTING(type, key, value) do { \
     if (!freerdp_settings_set_##type(settings, key, value)) { \
         LOGE("Session profile initialization failed: %s", #key); return FALSE; \
@@ -832,8 +987,12 @@ static BOOL configure_session_profile(rdpSettings* settings, int width, int heig
      * inside each write waiting for a slow/zero-window peer to drain its socket;
      * FreeRDP's write-ready events flush the ordered buffered BIO instead. */
     PROFILE_SETTING(bool, FreeRDP_WaitForOutputBufferFlush, FALSE);
-    PROFILE_SETTING(uint32, FreeRDP_DesktopScaleFactor, 100);
-    PROFILE_SETTING(uint32, FreeRDP_DeviceScaleFactor, 100);
+    PROFILE_SETTING(uint32, FreeRDP_DesktopScaleFactor, scaling_percent);
+    PROFILE_SETTING(uint32, FreeRDP_DeviceScaleFactor, scaling_percent);
+    PROFILE_SETTING(uint32, FreeRDP_ColorPointerCacheSize, 128);
+    PROFILE_SETTING(uint32, FreeRDP_PointerCacheSize, 128);
+    PROFILE_SETTING(uint32, FreeRDP_LargePointerFlag,
+        LARGE_POINTER_FLAG_96x96 | LARGE_POINTER_FLAG_384x384);
     PROFILE_SETTING(bool, FreeRDP_NetworkAutoDetect, !compatibility);
     PROFILE_SETTING(bool, FreeRDP_SupportHeartbeatPdu, FALSE);
     PROFILE_SETTING(bool, FreeRDP_SupportMultitransport, FALSE);
@@ -1131,21 +1290,34 @@ static BOOL process_commands(RdpSession* s) {
     if (pending && !atomic_load(&s->terminating)) {
         pthread_mutex_lock(&s->channel_mutex);
         UINT result = CHANNEL_RC_OK;
-        if (s->disp && s->disp->SendMonitorLayout) {
+        BOOL layout_sent = FALSE;
+        rdpSettings* settings = s->instance->context->settings;
+        const BOOL settings_updated =
+            freerdp_settings_set_uint32(settings, FreeRDP_DesktopWidth, (UINT32)width) &&
+            freerdp_settings_set_uint32(settings, FreeRDP_DesktopHeight, (UINT32)height) &&
+            freerdp_settings_set_uint32(settings, FreeRDP_DesktopScaleFactor, (UINT32)scale) &&
+            freerdp_settings_set_uint32(settings, FreeRDP_DeviceScaleFactor, (UINT32)scale);
+        if (settings_updated && s->disp && s->disp->SendMonitorLayout) {
             DISPLAY_CONTROL_MONITOR_LAYOUT layout = {0};
             layout.Flags = DISPLAY_CONTROL_MONITOR_PRIMARY;
             layout.Width = width; layout.Height = height;
-            /* Physical dimensions in mm, not pixels; valid nominal 96 dpi. */
-            layout.PhysicalWidth = (UINT32)(width * 254 / 960);
-            layout.PhysicalHeight = (UINT32)(height * 254 / 960);
-            layout.Orientation = (height > width) ? ORIENTATION_PORTRAIT : ORIENTATION_LANDSCAPE;
-            layout.DesktopScaleFactor = scale; layout.DeviceScaleFactor = 100;
+            layout.PhysicalWidth = width;
+            layout.PhysicalHeight = height;
+            layout.Orientation = (width >= height) ? ORIENTATION_LANDSCAPE : ORIENTATION_PORTRAIT;
+            layout.DesktopScaleFactor = scale;
+            layout.DeviceScaleFactor = scale;
             result = s->disp->SendMonitorLayout(s->disp, 1, &layout);
+            layout_sent = result == CHANNEL_RC_OK;
+            if (layout_sent) {
+                s->target_width = width;
+                s->target_height = height;
+                s->scaling_percent = scale;
+            }
         }
         pthread_mutex_unlock(&s->channel_mutex);
-        if (result != CHANNEL_RC_OK) {
+        if (!settings_updated || !layout_sent) {
             pthread_mutex_lock(&s->mutex); s->disp_state = -2; pthread_mutex_unlock(&s->mutex);
-            s_diag(s, "display-control=send-failed");
+            s_diag(s, !settings_updated ? "display-control=settings-update-failed" : "display-control=send-failed");
         }
     }
     return TRUE;

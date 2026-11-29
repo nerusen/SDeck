@@ -7,7 +7,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RectF
 import android.text.InputType
 import android.view.Choreographer
 import android.view.HapticFeedbackConstants
@@ -70,8 +69,8 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher, pr
     private val directScrollScale = (1.6f / density).coerceIn(0.45f, 1.5f)
     private val pointerTwoFingerWheelScale = (3.75f / density).coerceIn(0.8f, 3.75f)
     private val viewport = ViewportTransform()
-    private val destination = RectF()
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val cursorBitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val cursorFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         style = Paint.Style.FILL
@@ -94,6 +93,7 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher, pr
     private val cursorPath = Path()
 
     private var bitmap: Bitmap? = null
+    private var serverCursor = RdpConnector.cursorSnapshot()
     private var logicalViewportWidth = 0
     private var logicalViewportHeight = 0
     private var lastInputTarget: ViewportTransform.Point? = null
@@ -141,7 +141,7 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher, pr
         isFocusable = true
         isFocusableInTouchMode = true
         contentDescription = "远程桌面，单指触摸，双指缩放和平移"
-        setBackgroundColor(Color.rgb(2, 6, 23))
+        setBackgroundColor(Color.BLACK)
         keepScreenOn = true
     }
 
@@ -211,10 +211,8 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher, pr
 
     private fun updateViewport(keepInputTargetVisible: Boolean = false) {
         val frame = bitmap ?: return
-        val fitWidth = logicalViewportWidth.takeIf { it > 0 } ?: width
-        val fitHeight = logicalViewportHeight.takeIf { it > 0 } ?: height
-        viewport.update(width, height, frame.width, frame.height, fitWidth, fitHeight)
-        if (keepInputTargetVisible && (height < fitHeight || width < fitWidth)) {
+        viewport.update(width, height, frame.width, frame.height, width, height)
+        if (keepInputTargetVisible) {
             lastInputTarget?.let { viewport.ensureVisible(it, 16f * density) }
         }
         cursorX = cursorX.coerceIn(0f, (frame.width - 1).toFloat())
@@ -223,6 +221,11 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher, pr
 
     override fun doFrame(frameTimeNanos: Long) {
         if (!running) return
+        val latestCursor = RdpConnector.cursorSnapshot()
+        if (latestCursor.revision != serverCursor.revision) {
+            serverCursor = latestCursor
+            invalidate()
+        }
         if (isShown && windowVisibility == VISIBLE &&
             framePacer.shouldPoll(frameTimeNanos, RdpConnector.targetFrameRate(), panelMaxFps)
         ) {
@@ -254,29 +257,33 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher, pr
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        canvas.drawColor(Color.BLACK)
         val frame = bitmap ?: return
         val started = System.nanoTime()
-        
-        // Task 4: Preserve exact aspect ratio with uniform scaling (letterbox/pillarbox)
-        val baseScale = min(width.toFloat() / frame.width, height.toFloat() / frame.height)
-        val scaledWidth = frame.width * baseScale
-        val scaledHeight = frame.height * baseScale
-        val offsetX = (width - scaledWidth) / 2f
-        val offsetY = (height - scaledHeight) / 2f
-        
-        destination.set(offsetX, offsetY, offsetX + scaledWidth, offsetY + scaledHeight)
-        
-        // Razor-sharp integer pixels at 1:1 scale; smooth bilinear filtering when zoomed/fit-scaled.
+        val transform = viewport.snapshot()
+        val baseScale = transform.scale
         bitmapPaint.isFilterBitmap = abs(baseScale - 1f) > 0.01f
-        RdpConnector.withFrameLock { canvas.drawBitmap(frame, null, destination, bitmapPaint) }
+        canvas.save()
+        canvas.translate(transform.left, transform.top)
+        canvas.scale(baseScale, baseScale)
+        RdpConnector.withFrameLock { canvas.drawBitmap(frame, 0f, 0f, bitmapPaint) }
 
-        if (pointerMode) {
-            drawVectorArrowCursor(
-                canvas,
-                offsetX + cursorX * baseScale,
-                offsetY + cursorY * baseScale
-            )
+        if (serverCursor.visible) {
+            val desktopX = if (serverCursor.positionReceived) serverCursor.desktopX else cursorX
+            val desktopY = if (serverCursor.positionReceived) serverCursor.desktopY else cursorY
+            when {
+                serverCursor.bitmap != null && !serverCursor.useDefaultCursor ->
+                    canvas.drawBitmap(
+                        serverCursor.bitmap,
+                        desktopX - serverCursor.hotSpotX,
+                        desktopY - serverCursor.hotSpotY,
+                        cursorBitmapPaint
+                    )
+                serverCursor.useDefaultCursor && !serverCursor.hasServerBitmap ->
+                    drawVectorArrowCursor(canvas, desktopX, desktopY)
+            }
         }
+        canvas.restore()
 
         if (rippleStartNanos != 0L) {
             val elapsedMs = (System.nanoTime() - rippleStartNanos) / 1_000_000f
@@ -297,7 +304,7 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher, pr
     }
 
     private fun drawVectorArrowCursor(canvas: Canvas, tipX: Float, tipY: Float) {
-        val s = density
+        val s = density / viewport.scale
         cursorPath.reset()
         cursorPath.moveTo(tipX, tipY)
         cursorPath.lineTo(tipX, tipY + 17.5f * s)

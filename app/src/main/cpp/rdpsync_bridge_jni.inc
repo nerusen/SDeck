@@ -78,6 +78,7 @@ static void session_destroy(RdpSession* s) {
     if (s->instance && !atomic_load(&s->connected)) freerdp_abort_connect_context(s->instance->context);
     if (s->wake_event) SetEvent(s->wake_event);
     if (s->thread_started) pthread_join(s->thread, NULL);
+    session_release_java(s);
     if (s->instance) freerdp_client_context_free(s->instance->context);
     if (s->wake_event) CloseHandle(s->wake_event);
     pthread_mutex_destroy(&s->channel_mutex);
@@ -200,7 +201,8 @@ JNIEXPORT jboolean JNICALL Java_com_rdp_sync_network_RdpConnector_nativeCheckRun
             }
             if (result) {
                 failed = "通道设置";
-                result = configure_session_profile(instance->context->settings, 1280, 720, TRUE, compatibility, FALSE, FALSE) &&
+                result = configure_session_profile(instance->context->settings, 1280, 720, 100,
+                    TRUE, compatibility, FALSE, FALSE) &&
                     configure_clipboard_profile(instance->context->settings, transfer_enabled, text_enabled);
                 invariant = certificate_context_failure(instance, probe, 1);
                 if (invariant) { failed = invariant; result = 0; }
@@ -235,11 +237,11 @@ JNIEXPORT void JNICALL Java_com_rdp_sync_network_RdpConnector_nativeSetLibDir(JN
     /* FreeRDP uses WinPR's WITH_INTERNAL_MD4 implementation. Do not cast raw
      * MD4_CTX functions to EVP_MD_CTX callbacks: those structures are unrelated. */
 }
-JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect7(
+static jint rdpsync_native_connect(
     JNIEnv* env, jobject obj, jstring jhost, jint port, jstring juser, jstring jpassword,
     jstring jdomain, jstring jserver_name, jint width, jint height, jboolean touch, jboolean compatibility,
-    jstring jexpected_fingerprint, jboolean transfer_enabled, jint shared_space_mode) {
-    (void)obj;
+    jstring jexpected_fingerprint, jboolean transfer_enabled, jint shared_space_mode,
+    jint scaling_percent) {
     /* Even a rejected new request invalidates an earlier UI trust challenge. */
     pthread_mutex_lock(&g_lock);
     if (g_session) {
@@ -258,7 +260,8 @@ JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect7(
         pthread_mutex_unlock(&g_lock);
         return 0;
     }
-    if (!rdpsync_valid_size(width, height) || port < 1 || port > 65535) return 0;
+    if (!rdpsync_valid_size(width, height) || port < 1 || port > 65535 ||
+        scaling_percent < 100 || scaling_percent > 500) return 0;
     const char* host = (*env)->GetStringUTFChars(env, jhost, NULL);
     const char* user = (*env)->GetStringUTFChars(env, juser, NULL);
     const char* password = (*env)->GetStringUTFChars(env, jpassword, NULL);
@@ -286,6 +289,31 @@ JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect7(
     atomic_init(&session->surface_available, 1);
     session->rtt_ms = -1; session->bandwidth_kbps = -1;
     session->disp_state = compatibility ? -1 : 0;
+    session->target_width = width;
+    session->target_height = height;
+    session->scaling_percent = scaling_percent;
+    failure_stage = "鼠标回调";
+    jclass callback_class = NULL;
+    if ((*env)->GetJavaVM(env, &session->java_vm) != JNI_OK ||
+        !(session->java_connector = (*env)->NewGlobalRef(env, obj)) ||
+        !(callback_class = (*env)->GetObjectClass(env, obj))) {
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        session_destroy(session);
+        goto failure;
+    }
+    session->cursor_shape_updated = (*env)->GetMethodID(env, callback_class,
+        "onCursorShapeUpdated", "([BIIII)V");
+    session->cursor_hidden = (*env)->GetMethodID(env, callback_class, "onCursorHidden", "()V");
+    session->cursor_default = (*env)->GetMethodID(env, callback_class, "onCursorDefault", "()V");
+    session->cursor_position_updated = (*env)->GetMethodID(env, callback_class,
+        "onCursorPositionUpdated", "(II)V");
+    (*env)->DeleteLocalRef(env, callback_class);
+    if (!session->cursor_shape_updated || !session->cursor_hidden || !session->cursor_default ||
+        !session->cursor_position_updated) {
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        session_destroy(session);
+        goto failure;
+    }
     snprintf(session->endpoint_host, sizeof(session->endpoint_host), "%s", host);
     snprintf(session->endpoint_name, sizeof(session->endpoint_name), "%s", server_name && *server_name ? server_name : host);
     session->endpoint_port = port;
@@ -330,7 +358,7 @@ JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect7(
     if (invariant) { failure_stage = invariant; session_destroy(session); goto failure; }
     s_diag(session, "certificate=security-settings-ready");
     failure_stage = "显示与通道设置";
-    if (!configure_session_profile(settings, width, height, touch, compatibility,
+    if (!configure_session_profile(settings, width, height, scaling_percent, touch, compatibility,
             session->clipboard_sync_enabled, session->remote_audio_enabled) ||
         !configure_clipboard_profile(settings, session->file_transfer_enabled, session->text_bridge_enabled) ||
         !rdpsync_drive_configure(session->drive, session->instance->context)) {
@@ -370,6 +398,13 @@ release:
     if (expected_pin) (*env)->ReleaseStringUTFChars(env, jexpected_fingerprint, expected_pin);
     return result;
 }
+JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect7(
+    JNIEnv* env, jobject obj, jstring host, jint port, jstring user, jstring password,
+    jstring domain, jstring server_name, jint width, jint height, jboolean touch,
+    jboolean compatibility, jstring fingerprint, jboolean transfer, jint shared_space_mode) {
+    return rdpsync_native_connect(env, obj, host, port, user, password, domain, server_name,
+        width, height, touch, compatibility, fingerprint, transfer, shared_space_mode, 100);
+}
 JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect8(
     JNIEnv* e, jobject o, jstring h, jint p, jstring u, jstring pw, jstring d, jstring n,
     jint w, jint hh, jboolean t, jboolean compat, jstring pin, jboolean transfer,
@@ -379,7 +414,19 @@ JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect8(
     (void)hardwareDecode; (void)adminMode;
     atomic_store(&g_next_clipboard_sync, clipboardSync ? 1 : 0);
     atomic_store(&g_next_remote_audio, remoteAudio ? 1 : 0);
-    return Java_com_rdp_sync_network_RdpConnector_nativeConnect7(e,o,h,p,u,pw,d,n,w,hh,t,compat,pin,transfer,shared_space_mode);
+    return rdpsync_native_connect(e, o, h, p, u, pw, d, n, w, hh, t, compat, pin,
+        transfer, shared_space_mode, 100);
+}
+JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect9(
+    JNIEnv* e, jobject o, jstring h, jint p, jstring u, jstring pw, jstring d, jstring n,
+    jint w, jint hh, jboolean t, jboolean compat, jstring pin, jboolean transfer,
+    jint shared_space_mode, jboolean hardwareDecode, jboolean clipboardSync,
+    jboolean remoteAudio, jboolean adminMode, jint scaling_percent) {
+    (void)hardwareDecode; (void)adminMode;
+    atomic_store(&g_next_clipboard_sync, clipboardSync ? 1 : 0);
+    atomic_store(&g_next_remote_audio, remoteAudio ? 1 : 0);
+    return rdpsync_native_connect(e, o, h, p, u, pw, d, n, w, hh, t, compat, pin,
+        transfer, shared_space_mode, scaling_percent);
 }
 JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect6(JNIEnv* e,jobject o,jstring h,jint p,jstring u,jstring pw,jstring d,jstring n,jint w,jint hh,jboolean t,jboolean compat,jstring pin,jboolean transfer) {
     return Java_com_rdp_sync_network_RdpConnector_nativeConnect7(e,o,h,p,u,pw,d,n,w,hh,t,compat,pin,transfer,0);
@@ -598,8 +645,7 @@ JNIEXPORT jintArray JNICALL Java_com_rdp_sync_network_RdpConnector_nativeGetFram
     pthread_mutex_unlock(&g_lock);
     return result;
 }
-JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeRequestResize(JNIEnv* e,jobject o,jint width,jint height,jint scale) {
-    (void)e; (void)o;
+static jint request_display_resize(jint width, jint height, jint scale) {
     if (!rdpsync_valid_size(width, height) || scale < 100 || scale > 500) return -3;
     int result = 0;
     pthread_mutex_lock(&g_lock);
@@ -617,6 +663,14 @@ JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeRequestResiz
 done:
     pthread_mutex_unlock(&g_lock);
     return result;
+}
+JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeRequestResize(JNIEnv* e,jobject o,jint width,jint height,jint scale) {
+    (void)e; (void)o;
+    return request_display_resize(width, height, scale);
+}
+JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeRequestDisplayResize(JNIEnv* e,jobject o,jint width,jint height,jint scale) {
+    (void)e; (void)o;
+    return request_display_resize(width, height, scale);
 }
 JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeGetDisplayControlState(JNIEnv* e,jobject o) {
     (void)e; (void)o;

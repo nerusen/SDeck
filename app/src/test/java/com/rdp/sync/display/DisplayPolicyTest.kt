@@ -4,10 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DisplayPolicyTest {
-    @Test fun landscapeAndPortraitPreserveAspectRatherThanIndependentMinimums() {
+    @Test fun fitWindowUsesConfiguredResolutionIndependentOfViewportAspect() {
         val settings = SessionDisplaySettings(quality = DisplayQuality.SHARP)
-        assertEquals(DesktopSize(1920, 1080), DisplayPolicy.resolve(1920, 1080, settings))
-        assertEquals(DesktopSize(1080, 1920), DisplayPolicy.resolve(1080, 1920, settings))
+        assertEquals(DesktopSize(1600, 900), DisplayPolicy.resolve(1920, 1080, settings, profileWidth = 1600, profileHeight = 900))
+        assertEquals(DesktopSize(1600, 900), DisplayPolicy.resolve(900, 1920, settings, profileWidth = 1600, profileHeight = 900))
+    }
+    @Test fun fitWindowDoesNotApplyQualityScalingToConfiguredResolution() {
+        assertEquals(DesktopSize(1600, 900), DisplayPolicy.resolve(900, 600,
+            SessionDisplaySettings(DisplayQuality.ECONOMY, ResolutionMode.FIT_WINDOW), profileWidth = 1600, profileHeight = 900))
     }
     @Test fun explicitProfileIsHonoredWithoutDatabaseMigration() {
         assertEquals(DesktopSize(1600, 900), DisplayPolicy.resolve(100, 100,
@@ -29,6 +33,7 @@ class DisplayPolicyTest {
             assertTrue(size.width.toLong() * size.height <= DisplayPolicy.MAX_PIXELS)
             assertTrue(size.width in 200..4096 && size.height in 200..4096)
             assertEquals(0, size.width % 2)
+            assertEquals(0, size.height % 2)
         }
     }
     @Test fun manualModeDoesNotSilentlyReduceConfiguredResolution() {

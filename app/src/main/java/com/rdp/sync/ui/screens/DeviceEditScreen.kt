@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.rdp.sync.R
 import com.rdp.sync.RdpSyncApplication
 import com.rdp.sync.data.*
+import com.rdp.sync.display.DeviceDisplayResolution
 import com.rdp.sync.storage.PhoneStorageAccess
 import com.rdp.sync.ui.components.*
 import com.rdp.sync.ui.designsystem.components.*
@@ -88,13 +89,22 @@ fun DeviceEditScreen(
     val currentRes = "${device?.width ?: 1920}×${device?.height ?: 1080}"
     val builtInMatch = BuiltInResolutionOptions.find { it.first != "Match this device" && it.first == currentRes }
     val customPresetMatch = appSettings.customResolutionPresets.find { "${it.width}×${it.height}" == currentRes }
+    val defaultResolution = when (appSettings.defaultResolutionMode) {
+        "PRESET_1280x720" -> "1280×720"
+        "PRESET_1920x1080" -> "1920×1080"
+        else -> appSettings.customResolutionPresets.find { it.id == appSettings.defaultResolutionMode }?.name
+            ?: "Match this device"
+    }
     val initialResolution = when {
-        device == null -> "Match this device"
+        device == null -> defaultResolution
+        device.resolutionMode == "MATCH_DEVICE" -> "Match this device"
         builtInMatch != null -> builtInMatch.first
         customPresetMatch != null -> customPresetMatch.name
         else -> "Custom"
     }
-    var selectedResolution by rememberSaveable(device?.id) { mutableStateOf(initialResolution) }
+    var selectedResolution by rememberSaveable(device?.id, defaultResolution.takeIf { device == null }) {
+        mutableStateOf(initialResolution)
+    }
 
     var gatewayId by rememberSaveable(device?.id) { mutableStateOf(device?.gatewayId.orEmpty()) }
     var bypassGatewayForLocal by rememberSaveable(device?.id) { mutableStateOf(device?.bypassGatewayForLocal ?: true) }
@@ -159,8 +169,18 @@ fun DeviceEditScreen(
 
         val (w, h, scale) = when {
             selectedResolution == "Match this device" -> {
-                val dm = context.resources.displayMetrics
-                Triple(dm.widthPixels, dm.heightPixels, 100)
+                val landscape = when (orientationOverride) {
+                    "LANDSCAPE" -> true
+                    "PORTRAIT" -> false
+                    "AUTO" -> context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                    else -> when (appSettings.sessionOrientation.name) {
+                        "LANDSCAPE" -> true
+                        "PORTRAIT" -> false
+                        else -> context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                    }
+                }
+                val size = DeviceDisplayResolution.displaySize(context, landscape)
+                Triple(size.width, size.height, 100)
             }
             selectedResolution == "Custom" -> {
                 val cw = customWidth.toIntOrNull() ?: 1920
@@ -223,6 +243,7 @@ fun DeviceEditScreen(
                 redirectStorage = redirectStorage,
                 swapMouseButtons = swapMouseButtons,
                 desktopScaleFactor = scale,
+                resolutionMode = if (selectedResolution == "Match this device") "MATCH_DEVICE" else "PROFILE",
                 gatewayId = gatewayId,
                 bypassGatewayForLocal = bypassGatewayForLocal,
                 credentialId = if (selectedCredentialId == "CUSTOM") "" else selectedCredentialId

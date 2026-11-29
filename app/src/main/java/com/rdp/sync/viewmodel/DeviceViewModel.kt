@@ -64,11 +64,20 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun addDevice(name: String, host: String, port: Int, username: String, password: String, domain: String = "", rdpServerName: String = "", width: Int = 1280, height: Int = 720, onSaved: () -> Unit = {}) {
+    fun addDevice(
+        name: String, host: String, port: Int, username: String, password: String,
+        domain: String = "", rdpServerName: String = "", width: Int = 1280, height: Int = 720,
+        desktopScaleFactor: Int = 100, resolutionMode: String = "PROFILE", onSaved: () -> Unit = {}
+    ) {
         if (_uiState.value.isSaving) return
         _uiState.update { it.copy(isSaving = true, error = null) }
         viewModelScope.launch {
-            val device = Device(name = name.trim(), host = host.trim(), port = port, username = username.trim(), password = password, domain = domain.trim(), rdpServerName = rdpServerName.trim(), width = width, height = height)
+            val device = Device(
+                name = name.trim(), host = host.trim(), port = port, username = username.trim(),
+                password = password, domain = domain.trim(), rdpServerName = rdpServerName.trim(),
+                width = width, height = height, desktopScaleFactor = desktopScaleFactor,
+                resolutionMode = resolutionMode
+            )
             try { repository.insertDevice(device); onSaved() } catch (e: Exception) { _uiState.update { it.copy(error = safeOperationMessage(e)) } }
             finally { _uiState.update { it.copy(isSaving = false) } }
         }

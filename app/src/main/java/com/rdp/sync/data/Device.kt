@@ -32,7 +32,8 @@ class Device(
     @ColumnInfo(defaultValue = "100") val desktopScaleFactor: Int = 100,
     @ColumnInfo(defaultValue = "") val gatewayId: String = "",
     @ColumnInfo(defaultValue = "1") val bypassGatewayForLocal: Boolean = true,
-    @ColumnInfo(defaultValue = "") val credentialId: String = ""
+    @ColumnInfo(defaultValue = "") val credentialId: String = "",
+    @ColumnInfo(defaultValue = "'PROFILE'") val resolutionMode: String = "PROFILE"
 ) {
     /** Only in-memory state. Ciphertext never leaves the repository. */
     @Ignore var credentialUnavailable: Boolean = false
@@ -66,6 +67,7 @@ class Device(
         gatewayId: String = this.gatewayId,
         bypassGatewayForLocal: Boolean = this.bypassGatewayForLocal,
         credentialId: String = this.credentialId,
+        resolutionMode: String = this.resolutionMode,
         credentialUnavailable: Boolean = this.credentialUnavailable,
         passwordProvided: Boolean = this.passwordProvided
     ): Device =
@@ -73,7 +75,8 @@ class Device(
             id, name, host, port, username, password, domain, rdpServerName,
             width, height, passwordFormat, sortOrder, clipboardSync, remoteAudio, adminMode,
             orientationOverride, soundMode, redirectMicrophone, redirectCamera, redirectLocation,
-            redirectStorage, swapMouseButtons, desktopScaleFactor, gatewayId, bypassGatewayForLocal, credentialId
+            redirectStorage, swapMouseButtons, desktopScaleFactor, gatewayId, bypassGatewayForLocal,
+            credentialId, resolutionMode
         ).also {
             it.credentialUnavailable = credentialUnavailable
             it.passwordProvided = passwordProvided
@@ -92,14 +95,15 @@ class Device(
         redirectLocation == other.redirectLocation && redirectStorage == other.redirectStorage &&
         swapMouseButtons == other.swapMouseButtons && desktopScaleFactor == other.desktopScaleFactor &&
         gatewayId == other.gatewayId && bypassGatewayForLocal == other.bypassGatewayForLocal &&
-        credentialId == other.credentialId &&
+        credentialId == other.credentialId && resolutionMode == other.resolutionMode &&
         credentialUnavailable == other.credentialUnavailable && passwordProvided == other.passwordProvided
 
     override fun hashCode(): Int = arrayOf(
         id, name, host, port, username, password, domain, rdpServerName,
         width, height, passwordFormat, sortOrder, clipboardSync, remoteAudio, adminMode,
         orientationOverride, soundMode, redirectMicrophone, redirectCamera, redirectLocation,
-        redirectStorage, swapMouseButtons, desktopScaleFactor, gatewayId, bypassGatewayForLocal, credentialId,
+        redirectStorage, swapMouseButtons, desktopScaleFactor, gatewayId, bypassGatewayForLocal,
+        credentialId, resolutionMode,
         credentialUnavailable, passwordProvided
     ).contentHashCode()
 }

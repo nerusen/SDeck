@@ -27,3 +27,4 @@
 -keepclassmembers class com.rdp.sync.network.RdpConnector {
     public static void onRemoteClipboardText(java.lang.String);
 }
+-keep class com.rdp.sync.network.RdpConnector { *; }

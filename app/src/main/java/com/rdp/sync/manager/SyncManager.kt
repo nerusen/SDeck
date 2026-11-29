@@ -38,6 +38,7 @@ object SyncManager {
                     put("id", device.id); put("name", device.name); put("host", device.host); put("port", device.port)
                     put("username", device.username); put("domain", device.domain); put("rdpServerName", device.rdpServerName)
                     put("width", device.width); put("height", device.height)
+                    put("desktopScaleFactor", device.desktopScaleFactor); put("resolutionMode", device.resolutionMode)
                     put("sortOrder", if (device.sortOrder >= 0) device.sortOrder else index)
                     if (includePasswords) put("password", device.password)
                 })
@@ -82,6 +83,9 @@ object SyncManager {
             rdpServerName = obj.stringField("rdpServerName"),
             width = obj.optInt("width", 1280).coerceAtLeast(320),
             height = obj.optInt("height", 720).coerceAtLeast(240),
+            desktopScaleFactor = obj.optInt("desktopScaleFactor", 100).coerceIn(100, 500),
+            resolutionMode = obj.optString("resolutionMode", "PROFILE")
+                .takeIf { it == "MATCH_DEVICE" || it == "PROFILE" } ?: "PROFILE",
             sortOrder = sortOrder
         ).apply { passwordProvided = hasPassword }
     } } catch (_: Exception) {
