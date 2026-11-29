@@ -624,9 +624,13 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
             Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
                 if (isConnected) {
                     AndroidView(
-                        factory = { RdpDesktopView(it, input, modifierState) { visible ->
-                            imeVisible = visible
-                        }.also { view ->
+                        factory = {
+                            RdpDesktopView(
+                                it,
+                                input,
+                                modifierState,
+                                onSoftKeyboardVisibilityChanged = { visible -> imeVisible = visible }
+                            ).also { view ->
                             desktopView = view
                             view.setPointerMode(pointerMode)
                             view.setTwoFingerTapAction(appSettings.twoFingerTapAction)

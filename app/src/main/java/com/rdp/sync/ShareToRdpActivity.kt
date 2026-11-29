@@ -1,9 +1,10 @@
 package com.rdp.sync
 
-import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -16,7 +17,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.documentfile.provider.DocumentFile
 import com.rdp.sync.data.AppSettings
 import com.rdp.sync.data.AppSettingsStore
 import com.rdp.sync.ui.designsystem.components.SDeckButton
@@ -57,7 +57,6 @@ class ShareToRdpActivity : ComponentActivity() {
             else -> emptyList()
         }
         val store = AppSettingsStore(applicationContext)
-        var folderPickerState: androidx.activity.result.ActivityResultLauncher<Uri?>? = null
         val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             if (uri != null) {
                 val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
@@ -71,7 +70,6 @@ class ShareToRdpActivity : ComponentActivity() {
                         "/storage/emulated/0/" + encoded.substringAfter(":", encoded)
                     else -> getExternalFilesDir("SDeckTransfer")?.absolutePath.orEmpty()
                 }
-                folderPickerState = null
                 lifecycleScope.launch {
                     store.updateCustomTransferFolder(uri.toString(), nativePath)
                 }
@@ -86,9 +84,10 @@ class ShareToRdpActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             val names = remember(uris) {
                 uris.map { uri ->
-                    DocumentFile.fromSingleUri(applicationContext, uri)?.name
-                        ?: uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { "shared-file" }
-                        ?: "shared-file"
+                    contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME))
+                        else uri.lastPathSegment?.substringAfterLast('/') ?: "shared-file"
+                    } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "shared-file"
                 }
             }
             val targetText = remember(settings.customTransferFolderUri, settings.customTransferFolderPath) {
@@ -167,18 +166,20 @@ class ShareToRdpActivity : ComponentActivity() {
         withContext(Dispatchers.IO) {
             val settings = store.settings.first()
             val customUri = settings.customTransferFolderUri.takeIf { it.isNotBlank() }?.let(Uri::parse)
-            val target = if (customUri != null) DocumentFile.fromTreeUri(this@ShareToRdpActivity, customUri) else null
             var success = 0
             uris.forEachIndexed { index, uri ->
-                val name = DocumentFile.fromSingleUri(this@ShareToRdpActivity, uri)?.name
-                    ?: uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { "shared-$index" }
-                    ?: "shared-$index"
+                val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME))
+                    else uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { "shared-$index" } ?: "shared-$index"
+                } ?: uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { "shared-$index" } ?: "shared-$index"
                 try {
                     val input = contentResolver.openInputStream(uri) ?: return@forEachIndexed
-                    if (target != null) {
-                        val file = target.createFile(contentResolver.getType(uri) ?: "*/*", name)
-                            ?: target.findFile(name)
-                        val output = file?.let { contentResolver.openOutputStream(it.uri, "wa") }
+                    if (customUri != null) {
+                        val treeId = DocumentsContract.getTreeDocumentId(customUri)
+                        val parentUri = DocumentsContract.buildDocumentUriUsingTree(customUri, treeId)
+                        val mimeType = contentResolver.getType(uri) ?: "*/*"
+                        val created = DocumentsContract.createDocument(contentResolver, parentUri, mimeType, name)
+                        val output = created?.let { contentResolver.openOutputStream(it, "wa") }
                         if (output != null) {
                             input.use { source -> output.use { source.copyTo(it) } }
                             success++
