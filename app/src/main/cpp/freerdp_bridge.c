@@ -41,7 +41,6 @@
 #include "rdpsync_gfx_policy.h"
 #include "rdpsync_transfer.h"
 #include "rdpsync_ubuntu_ime.h"
-extern BOOL freerdp_client_send_suppress_output(rdpContext* context, BOOL suppress);
 static atomic_int g_next_text_bridge = -1;
 static atomic_int g_next_hw_h264 = 0;
 static atomic_int g_next_clipboard_sync = 0;

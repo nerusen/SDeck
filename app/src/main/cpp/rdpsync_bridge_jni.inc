@@ -694,7 +694,6 @@ JNIEXPORT void JNICALL Java_com_rdp_sync_network_RdpConnector_nativeSetSurfaceAv
     if(s) {
         atomic_store(&s->surface_available, available ? 1 : 0);
         if(available && s->instance && s->instance->context) {
-            freerdp_client_send_suppress_output(s->instance->context, FALSE);
             pthread_mutex_lock(&s->mutex);
             s->dirty=(RdpDirtyRect){0,0,s->fb_width,s->fb_height};
             pthread_mutex_unlock(&s->mutex);
