@@ -104,6 +104,7 @@ import com.rdp.sync.ui.rdp.MagneticEdgeHud
 import com.rdp.sync.ui.rdp.SessionImeQuickBar
 import com.rdp.sync.ui.rdp.SessionViewportLayout
 import com.rdp.sync.ui.rdp.rememberHudDockState
+import com.rdp.sync.ui.rdp.ModifierState
 import com.rdp.sync.transfer.TransferController
 import com.rdp.sync.ui.transfer.FileTransferDirection
 import com.rdp.sync.ui.transfer.SessionFileTransferUi
@@ -225,6 +226,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     val density = LocalDensity.current
     val imeVisible = WindowInsets.ime.getBottom(density) > 0
     val latestSettings by rememberUpdatedState(settings)
+    val modifierState = remember(endpoint, attempt, credentialsUnavailable) { ModifierState() }
     val input = remember(endpoint, attempt, credentialsUnavailable) { RdpInputDispatcher(
         touchSender = RdpConnector::sendTouchEvent,
         wheelSender = RdpConnector::sendWheelEvent,
@@ -570,7 +572,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
             Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
                 if (isConnected) {
                     AndroidView(
-                        factory = { RdpDesktopView(it, input).also { view ->
+                        factory = { RdpDesktopView(it, input, modifierState).also { view ->
                             desktopView = view
                             view.setPointerMode(pointerMode)
                             view.setLogicalViewport(viewportSize.width, viewportSize.height)
@@ -647,6 +649,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
             SessionImeQuickBar(
                 visible = imeVisible && isConnected,
                 input = input,
+                modifierState = modifierState,
                 onHideKeyboard = { desktopView?.hideKeyboard() }
             )
         },

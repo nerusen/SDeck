@@ -198,7 +198,7 @@ JNIEXPORT jboolean JNICALL Java_com_rdp_sync_network_RdpConnector_nativeCheckRun
             }
             if (result) {
                 failed = "通道设置";
-                result = configure_session_profile(instance->context->settings, 1280, 720, TRUE, compatibility) &&
+                result = configure_session_profile(instance->context->settings, 1280, 720, TRUE, compatibility, FALSE, FALSE) &&
                     configure_clipboard_profile(instance->context->settings, transfer_enabled, text_enabled);
                 invariant = certificate_context_failure(instance, probe, 1);
                 if (invariant) { failed = invariant; result = 0; }
@@ -297,7 +297,9 @@ JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect7(
     session->file_transfer_enabled = transfer_enabled;
     const int tb_override = atomic_exchange(&g_next_text_bridge, -1);
     session->text_bridge_enabled = !compatibility && (tb_override != 0);
-    const BOOL cliprdr_active = session->file_transfer_enabled || session->text_bridge_enabled;
+    session->clipboard_sync_enabled = atomic_exchange(&g_next_clipboard_sync, 0);
+    session->remote_audio_enabled = atomic_exchange(&g_next_remote_audio, 0);
+    const BOOL cliprdr_active = session->file_transfer_enabled || session->text_bridge_enabled || session->clipboard_sync_enabled;
     session->transfer = rdpsync_transfer_new(session->generation, cliprdr_active);
     if (!session->transfer) { session_destroy(session); goto failure; }
     rdpsync_transfer_set_text_only(session->transfer, !session->file_transfer_enabled && session->text_bridge_enabled);
@@ -325,7 +327,8 @@ JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect7(
     if (invariant) { failure_stage = invariant; session_destroy(session); goto failure; }
     s_diag(session, "certificate=security-settings-ready");
     failure_stage = "显示与通道设置";
-    if (!configure_session_profile(settings, width, height, touch, compatibility) ||
+    if (!configure_session_profile(settings, width, height, touch, compatibility,
+            session->clipboard_sync_enabled, session->remote_audio_enabled) ||
         !configure_clipboard_profile(settings, session->file_transfer_enabled, session->text_bridge_enabled) ||
         !rdpsync_drive_configure(session->drive, session->instance->context)) {
         session_destroy(session); goto failure;
@@ -369,10 +372,10 @@ JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect8(
     jint w, jint hh, jboolean t, jboolean compat, jstring pin, jboolean transfer,
     jint shared_space_mode, jboolean hardwareDecode, jboolean clipboardSync,
     jboolean remoteAudio, jboolean adminMode) {
-    /* ponytail: hardwareDecode already controlled by g_next_hw_h264 atomic + nativeEnableNextHardwareDecode.
-     * clipboardSync/remoteAudio/adminMode flags reserved for future FreeRDP channel configuration.
-     * For now, forward to nativeConnect7 with existing behavior to unblock runtime. */
-    (void)hardwareDecode; (void)clipboardSync; (void)remoteAudio; (void)adminMode;
+    /* hardwareDecode already controlled by g_next_hw_h264 atomic + nativeEnableNextHardwareDecode. */
+    (void)hardwareDecode; (void)adminMode;
+    atomic_store(&g_next_clipboard_sync, clipboardSync ? 1 : 0);
+    atomic_store(&g_next_remote_audio, remoteAudio ? 1 : 0);
     return Java_com_rdp_sync_network_RdpConnector_nativeConnect7(e,o,h,p,u,pw,d,n,w,hh,t,compat,pin,transfer,shared_space_mode);
 }
 JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect6(JNIEnv* e,jobject o,jstring h,jint p,jstring u,jstring pw,jstring d,jstring n,jint w,jint hh,jboolean t,jboolean compat,jstring pin,jboolean transfer) {

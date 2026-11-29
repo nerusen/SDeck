@@ -460,6 +460,7 @@ internal fun MagneticEdgeHud(
 internal fun SessionImeQuickBar(
     visible: Boolean,
     input: RdpInputDispatcher,
+    modifierState: ModifierState,
     onHideKeyboard: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -471,10 +472,10 @@ internal fun SessionImeQuickBar(
     var latchedMeta by remember { mutableStateOf(false) }
 
     fun releaseLatched() {
-        if (latchedCtrl) { input.enqueueKey(0x1D, false); latchedCtrl = false }
-        if (latchedAlt) { input.enqueueKey(0x38, false); latchedAlt = false }
-        if (latchedShift) { input.enqueueKey(0x2A, false); latchedShift = false }
-        if (latchedMeta) { input.enqueueKey(0xE05B, false); latchedMeta = false }
+        if (latchedCtrl) { input.enqueueKey(0x1D, false); latchedCtrl = false; modifierState.ctrlLatched = false }
+        if (latchedAlt) { input.enqueueKey(0x38, false); latchedAlt = false; modifierState.altLatched = false }
+        if (latchedShift) { input.enqueueKey(0x2A, false); latchedShift = false; modifierState.shiftLatched = false }
+        if (latchedMeta) { input.enqueueKey(0xE05B, false); latchedMeta = false; modifierState.metaLatched = false }
     }
 
     DisposableEffect(visible) {
@@ -500,18 +501,22 @@ internal fun SessionImeQuickBar(
             ) {
                 HudLatchChip("Ctrl", latchedCtrl) {
                     latchedCtrl = !latchedCtrl
+                    modifierState.ctrlLatched = latchedCtrl
                     input.enqueueKey(0x1D, latchedCtrl)
                 }
                 HudLatchChip("Alt", latchedAlt) {
                     latchedAlt = !latchedAlt
+                    modifierState.altLatched = latchedAlt
                     input.enqueueKey(0x38, latchedAlt)
                 }
                 HudLatchChip("Shift", latchedShift) {
                     latchedShift = !latchedShift
+                    modifierState.shiftLatched = latchedShift
                     input.enqueueKey(0x2A, latchedShift)
                 }
                 HudLatchChip("Win", latchedMeta) {
                     latchedMeta = !latchedMeta
+                    modifierState.metaLatched = latchedMeta
                     input.enqueueKey(0xE05B, latchedMeta)
                 }
                 HudKeyChip("Esc", true) { input.enqueueKeyStroke(0x01); releaseLatched() }

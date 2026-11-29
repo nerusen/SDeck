@@ -36,7 +36,7 @@ import kotlin.math.roundToInt
  * and full Chinese IME composition.
  */
 @SuppressLint("ViewConstructor")
-class RdpDesktopView(context: Context, private val input: RdpInputDispatcher) : View(context), Choreographer.FrameCallback {
+class RdpDesktopView(context: Context, private val input: RdpInputDispatcher, private val modifierState: ModifierState) : View(context), Choreographer.FrameCallback {
     data class ImeDiagnostic(
         val connection: Long,
         val operation: String,
@@ -589,7 +589,12 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher) : 
         val connection = ++imeConnectionSequence
         traceIme(connection, "create", 0, 0, 0)
         return object : BaseInputConnection(this, false) {
-            private val buffer = RemoteImeBuffer(input::enqueueText, input::enqueueKeyStroke)
+            private val buffer = RemoteImeBuffer(
+                sendText = input::enqueueText,
+                sendKey = input::enqueueKeyStroke,
+                sendScancode = { scancode, down -> input.enqueueKey(scancode, down) },
+                hasModifiers = { modifierState.hasModifiers }
+            )
 
             private inline fun <T> observed(operation: String, argumentLength: Int = 0, block: () -> T): T {
                 val before = buffer.composing.length
@@ -608,7 +613,15 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher) : 
 
             override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean =
                 observed("commit", text?.length ?: -1) {
-                    buffer.commit(text?.toString().orEmpty())
+                    val textString = text?.toString().orEmpty()
+                    buffer.commit(textString)
+                    // If modifiers latched, release them after first character
+                    if (modifierState.hasModifiers && textString.isNotEmpty()) {
+                        if (modifierState.ctrlLatched) { input.enqueueKey(0x1D, false); modifierState.ctrlLatched = false }
+                        if (modifierState.altLatched) { input.enqueueKey(0x38, false); modifierState.altLatched = false }
+                        if (modifierState.shiftLatched) { input.enqueueKey(0x2A, false); modifierState.shiftLatched = false }
+                        if (modifierState.metaLatched) { input.enqueueKey(0xE05B, false); modifierState.metaLatched = false }
+                    }
                     true
                 }
 

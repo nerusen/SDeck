@@ -43,6 +43,8 @@
 #include "rdpsync_ubuntu_ime.h"
 static atomic_int g_next_text_bridge = -1;
 static atomic_int g_next_hw_h264 = 0;
+static atomic_int g_next_clipboard_sync = 0;
+static atomic_int g_next_remote_audio = 0;
 static pthread_mutex_t g_ubuntu_text_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_input_sync_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_input_sync_cond;
@@ -117,6 +119,7 @@ struct RdpSession {
     RdpTransfer* transfer;
     RdpDrive* drive;
     int file_transfer_enabled, text_bridge_enabled, peer_os_major, hw_h264_active, hw_h264_failed;
+    int clipboard_sync_enabled, remote_audio_enabled, admin_mode_enabled;
     RdpTransferIngress transfer_ingress;
     pReceiveChannelData receive_channel_data;
     int gfx_ready, gfx_last_codec;
@@ -802,7 +805,8 @@ static BOOL configure_security(rdpSettings* settings) {
 }
 /* The real connect path and Android's offline runtime gate MUST use identical
  * display/channel options, otherwise a missing addin goes undetected by smoke. */
-static BOOL configure_session_profile(rdpSettings* settings, int width, int height, BOOL touch, BOOL compatibility) {
+static BOOL configure_session_profile(rdpSettings* settings, int width, int height, BOOL touch, BOOL compatibility,
+    BOOL clipboard_sync, BOOL remote_audio) {
 #define PROFILE_SETTING(type, key, value) do { \
     if (!freerdp_settings_set_##type(settings, key, value)) { \
         LOGE("Session profile initialization failed: %s", #key); return FALSE; \
@@ -836,16 +840,15 @@ static BOOL configure_session_profile(rdpSettings* settings, int width, int heig
     PROFILE_SETTING(bool, FreeRDP_DeviceRedirection, !compatibility);
     PROFILE_SETTING(bool, FreeRDP_RedirectDrives, FALSE);
     PROFILE_SETTING(bool, FreeRDP_RedirectHomeDrive, FALSE);
-    PROFILE_SETTING(bool, FreeRDP_RedirectClipboard, FALSE);
+    PROFILE_SETTING(bool, FreeRDP_RedirectClipboard, !compatibility && clipboard_sync);
     PROFILE_SETTING(bool, FreeRDP_RedirectSmartCards, FALSE);
     PROFILE_SETTING(bool, FreeRDP_RedirectPrinters, FALSE);
     PROFILE_SETTING(bool, FreeRDP_RedirectSerialPorts, FALSE);
     PROFILE_SETTING(bool, FreeRDP_RedirectParallelPorts, FALSE);
     PROFILE_SETTING(uint32, FreeRDP_ColorDepth, 32);
     PROFILE_SETTING(uint32, FreeRDP_RequestedProtocols, 0x0000000b);
-    /* RDPDR pulls in rdpsnd sys:fake for protocol compatibility, not playback.
-     * Both microphone capture and actual playback remain explicitly disabled. */
-    PROFILE_SETTING(bool, FreeRDP_AudioPlayback, FALSE);
+    /* RDPDR pulls in rdpsnd sys:fake for protocol compatibility, not playback. */
+    PROFILE_SETTING(bool, FreeRDP_AudioPlayback, !compatibility && remote_audio);
     PROFILE_SETTING(bool, FreeRDP_AudioCapture, FALSE);
     /* GNOME Remote Desktop requires real RDPGFX even when AVC is disabled.
      * Upstream GDI handles RemoteFX progressive/planar/uncompressed decoding. */

@@ -82,6 +82,7 @@ object RdpConnector {
     external fun nativeSendKeyEvent(keyCode: Int, down: Int): Int
     external fun nativeSendUnicodeChar(code: Int): Int
     external fun nativeSendClipboardText(text: String): Int
+    external fun nativeGetRemoteClipboardText(): String?
     external fun nativeSendUbuntuText(text: String, mode: Int): Int
     external fun nativeGetPeerOsMajor(): Int
     external fun nativeEnableNextTextBridge(enabled: Boolean)
