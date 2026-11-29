@@ -61,7 +61,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -101,7 +100,11 @@ import android.os.Environment
 import android.Manifest
 import android.content.ClipboardManager
 import android.view.ViewTreeObserver
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.platform.LocalView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.rdp.sync.ui.rdp.SessionUiDefaults
 import com.rdp.sync.ui.rdp.HudDockState
 import com.rdp.sync.ui.rdp.MagneticEdgeHud
@@ -123,6 +126,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import com.rdp.sync.database.DeviceDatabase
 
 // Prevent a canceled screen's asynchronous teardown from disconnecting its successor.
 private val sessionOwnership = Mutex()
@@ -180,8 +184,8 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         preferences.getBoolean("adaptive_quality", false),
         preferences.getBoolean("hardware_decode", false)
     )) }
-    // A temporary trackpad toggle never overrides touch-first on the next session.
-    var pointerMode by remember(device.id) { mutableStateOf(SessionUiDefaults.POINTER_MODE) }
+    var pointerMode by remember(device.id) { mutableStateOf(device.inputMode == "TRACKPAD") }
+    var imeVisible by remember(device.id) { mutableStateOf(false) }
     var attempt by remember(device.id) { mutableIntStateOf(0) }
     val endpoint = remember(device.id, device.host, device.port, device.rdpServerName) {
         CertificateEndpoint.of(device.id, device.host, device.port, device.rdpServerName)
@@ -227,6 +231,15 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     var desktopView by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf<RdpDesktopView?>(null) }
     var transferController by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf<TransferController?>(null) }
     var transferSetupError by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf("") }
+    fun setPointerMode(trackpad: Boolean) {
+        pointerMode = trackpad
+        val inputMode = if (trackpad) "TRACKPAD" else "DIRECT_TOUCH"
+        uiScope.launch(Dispatchers.IO) {
+            app.settingsStore.setDefaultInputMode(inputMode)
+            val dao = DeviceDatabase.getDatabase(context).deviceDao()
+            dao.getDeviceById(device.id)?.copy(inputMode = inputMode)?.let { dao.updateDevice(it) }
+        }
+    }
     val clipboard = LocalClipboardManager.current
     val localView = LocalView.current
     DisposableEffect(localView, isConnected, device.clipboardSync) {
@@ -237,7 +250,24 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 RdpConnector.readAndSendAndroidClipboard(context)
             }
             val windowFocusChanged = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
-                if (hasFocus) RdpConnector.readAndSendAndroidClipboard(context)
+                if (hasFocus) {
+                    RdpConnector.readAndSendAndroidClipboard(context)
+                    if (!imeVisible) {
+                        (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+                            .hideSoftInputFromWindow(localView.windowToken, 0)
+                    }
+                }
+                val lifecycleOwner = LocalLifecycleOwner.current
+                DisposableEffect(lifecycleOwner, localView) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME && !imeVisible) {
+                            (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+                                .hideSoftInputFromWindow(localView.windowToken, 0)
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                }
             }
             manager?.addPrimaryClipChangedListener(primaryChanged)
             localView.viewTreeObserver.addOnWindowFocusChangeListener(windowFocusChanged)
@@ -248,8 +278,6 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
             }
         }
     }
-    val density = LocalDensity.current
-    val imeVisible = WindowInsets.ime.getBottom(density) > 0
     val latestSettings by rememberUpdatedState(settings)
     val modifierState = remember(endpoint, attempt, credentialsUnavailable) { ModifierState() }
     val input = remember(endpoint, attempt, credentialsUnavailable) { RdpInputDispatcher(
@@ -593,7 +621,9 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
             Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
                 if (isConnected) {
                     AndroidView(
-                        factory = { RdpDesktopView(it, input, modifierState).also { view ->
+                        factory = { RdpDesktopView(it, input, modifierState) { visible ->
+                            imeVisible = visible
+                        }.also { view ->
                             desktopView = view
                             view.setPointerMode(pointerMode)
                             view.setLogicalViewport(viewportSize.width, viewportSize.height)
@@ -629,7 +659,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                             }, style = MaterialTheme.typography.labelSmall, maxLines = 1,
                                 color = if (inputWarning.isNotBlank()) MaterialTheme.colorScheme.error else LocalContentColor.current)
                         }
-                        IconButton(onClick = { pointerMode = !pointerMode }, enabled = isConnected) {
+                        IconButton(onClick = { setPointerMode(!pointerMode) }, enabled = isConnected) {
                             Icon(if (pointerMode) Icons.Default.Mouse else Icons.Default.TouchApp, if (pointerMode) context.getString(R.string.direct_touch) else context.getString(R.string.trackpad))
                         }
                         IconButton(onClick = { if (imeVisible) desktopView?.hideKeyboard() else desktopView?.showKeyboard() }, enabled = isConnected) { Icon(Icons.Default.Keyboard, context.getString(R.string.toggle_keyboard)) }
@@ -644,7 +674,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 } else {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { pointerMode = !pointerMode }, enabled = isConnected) {
+                            IconButton(onClick = { setPointerMode(!pointerMode) }, enabled = isConnected) {
                                 Icon(if (pointerMode) Icons.Default.Mouse else Icons.Default.TouchApp, if (pointerMode) context.getString(R.string.direct_touch) else context.getString(R.string.trackpad))
                             }
                             IconButton(onClick = { if (imeVisible) desktopView?.hideKeyboard() else desktopView?.showKeyboard() }, enabled = isConnected) { Icon(Icons.Default.Keyboard, context.getString(R.string.toggle_keyboard)) }
@@ -687,7 +717,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 pointerMode = pointerMode,
                 connected = isConnected,
                 onKeyboard = { if (imeVisible) desktopView?.hideKeyboard() else desktopView?.showKeyboard() },
-                onPointerMode = { pointerMode = !pointerMode },
+                onPointerMode = { setPointerMode(!pointerMode) },
                 onChromeMode = { fullscreen = !fullscreen },
                 onSettings = { showSettings = true },
                 onPaste = { showPaste = true },

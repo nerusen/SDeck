@@ -53,6 +53,7 @@ data class AppSettings(
     val sessionOrientation: SessionOrientation = SessionOrientation.LANDSCAPE,
     val useHardwareAcceleration: Boolean = true,
     val defaultResolutionMode: String = "MATCH_DEVICE",
+    val defaultInputMode: String = "DIRECT_TOUCH",
     val customResolutionPresets: List<ResolutionPreset> = emptyList(),
     val credentialProfiles: List<CredentialProfile> = emptyList(),
     val gatewayProfiles: List<GatewayProfile> = emptyList()
@@ -71,6 +72,7 @@ class AppSettingsStore(private val context: Context) {
         val SESSION_ORIENTATION = stringPreferencesKey("session_orientation")
         val USE_HARDWARE_ACCELERATION = booleanPreferencesKey("use_hardware_acceleration")
         val DEFAULT_RESOLUTION_MODE = stringPreferencesKey("default_resolution_mode")
+        val DEFAULT_INPUT_MODE = stringPreferencesKey("default_input_mode")
         val CUSTOM_RESOLUTION_PRESETS = stringPreferencesKey("custom_resolution_presets")
         val CREDENTIAL_PROFILES = stringPreferencesKey("credential_profiles")
         val GATEWAY_PROFILES = stringPreferencesKey("gateway_profiles")
@@ -91,6 +93,9 @@ class AppSettingsStore(private val context: Context) {
             } ?: SessionOrientation.LANDSCAPE,
             useHardwareAcceleration = prefs[Keys.USE_HARDWARE_ACCELERATION] ?: true,
             defaultResolutionMode = prefs[Keys.DEFAULT_RESOLUTION_MODE] ?: "MATCH_DEVICE",
+            defaultInputMode = prefs[Keys.DEFAULT_INPUT_MODE]?.takeIf {
+                it == "DIRECT_TOUCH" || it == "TRACKPAD"
+            } ?: "DIRECT_TOUCH",
             customResolutionPresets = prefs[Keys.CUSTOM_RESOLUTION_PRESETS]?.let { jsonStr ->
                 try { decodePresetList(jsonStr) } catch (_: Exception) { emptyList() }
             } ?: emptyList(),
@@ -185,6 +190,11 @@ class AppSettingsStore(private val context: Context) {
     
     suspend fun updateDefaultResolutionMode(mode: String) {
         context.dataStore.edit { it[Keys.DEFAULT_RESOLUTION_MODE] = mode }
+    }
+
+    suspend fun setDefaultInputMode(mode: String) {
+        val normalized = if (mode == "TRACKPAD") "TRACKPAD" else "DIRECT_TOUCH"
+        context.dataStore.edit { it[Keys.DEFAULT_INPUT_MODE] = normalized }
     }
     
     suspend fun updateCustomResolutionPresets(presets: List<ResolutionPreset>) {

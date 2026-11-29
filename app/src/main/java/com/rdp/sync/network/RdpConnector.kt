@@ -112,6 +112,7 @@ object RdpConnector {
     @Volatile private var bufferedAndroidClipboard = ""
     @Volatile private var lastLocalClipboardHash = 0
     @Volatile private var lastRemoteClipboardHash = 0
+    @Volatile private var lastSyncedClipboardText = ""
     private val mainHandler = Handler(Looper.getMainLooper())
 
     /** FreeRDP/WinPR requires a writable HOME even on Android before context creation. */
@@ -505,7 +506,10 @@ object RdpConnector {
 
     fun bufferAndroidClipboardText(text: String): Int {
         val trimmed = text
+        if (trimmed.isEmpty()) return 0
         synchronized(clipboardLock) {
+            if (trimmed == lastSyncedClipboardText) return@synchronized 0
+            lastSyncedClipboardText = trimmed
             bufferedAndroidClipboard = trimmed
             val hash = clipboardHash(trimmed)
             if (hash == lastLocalClipboardHash || hash == lastRemoteClipboardHash) return@synchronized 0
@@ -529,11 +533,13 @@ object RdpConnector {
 
     @JvmStatic
     fun onRemoteClipboardText(text: String) {
+        if (text.isEmpty()) return
         val hash = clipboardHash(text)
         synchronized(clipboardLock) {
             if (hash == lastRemoteClipboardHash) return
             lastRemoteClipboardHash = hash
             lastLocalClipboardHash = hash
+            lastSyncedClipboardText = text
             bufferedAndroidClipboard = text
         }
         val context = appContext ?: return

@@ -13,7 +13,7 @@ import com.rdp.sync.data.SavedGatewayDao
 import com.rdp.sync.data.SavedCredential
 import com.rdp.sync.data.SavedCredentialDao
 
-@Database(entities = [Device::class, SavedGateway::class, SavedCredential::class], version = 8, exportSchema = false)
+@Database(entities = [Device::class, SavedGateway::class, SavedCredential::class], version = 9, exportSchema = false)
 abstract class DeviceDatabase : RoomDatabase() {
     abstract fun deviceDao(): DeviceDao
     abstract fun savedGatewayDao(): SavedGatewayDao
@@ -97,6 +97,12 @@ abstract class DeviceDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE devices ADD COLUMN inputMode TEXT NOT NULL DEFAULT 'DIRECT_TOUCH'")
+            }
+        }
+
         fun getDatabase(context: Context): DeviceDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -105,7 +111,7 @@ abstract class DeviceDatabase : RoomDatabase() {
                     "device_database"
                 ).addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
-                    MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8
+                    MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9
                 )
                     .build()
                 INSTANCE = instance

@@ -230,6 +230,13 @@ fun DeviceDetailScreen(
                         if (device.rdpServerName.isNotEmpty()) {
                             DetailRow(stringResource(R.string.server_name), device.rdpServerName)
                         }
+                        DetailRow(
+                            stringResource(R.string.input_mode),
+                            stringResource(
+                                if (device.inputMode == "TRACKPAD") R.string.trackpad_cursor
+                                else R.string.direct_touch_option
+                            )
+                        )
                         Row(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,

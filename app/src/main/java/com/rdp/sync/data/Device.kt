@@ -33,7 +33,8 @@ class Device(
     @ColumnInfo(defaultValue = "") val gatewayId: String = "",
     @ColumnInfo(defaultValue = "1") val bypassGatewayForLocal: Boolean = true,
     @ColumnInfo(defaultValue = "") val credentialId: String = "",
-    @ColumnInfo(defaultValue = "'PROFILE'") val resolutionMode: String = "PROFILE"
+    @ColumnInfo(defaultValue = "'PROFILE'") val resolutionMode: String = "PROFILE",
+    @ColumnInfo(defaultValue = "'DIRECT_TOUCH'") val inputMode: String = "DIRECT_TOUCH"
 ) {
     /** Only in-memory state. Ciphertext never leaves the repository. */
     @Ignore var credentialUnavailable: Boolean = false
@@ -68,6 +69,7 @@ class Device(
         bypassGatewayForLocal: Boolean = this.bypassGatewayForLocal,
         credentialId: String = this.credentialId,
         resolutionMode: String = this.resolutionMode,
+        inputMode: String = this.inputMode,
         credentialUnavailable: Boolean = this.credentialUnavailable,
         passwordProvided: Boolean = this.passwordProvided
     ): Device =
@@ -76,7 +78,7 @@ class Device(
             width, height, passwordFormat, sortOrder, clipboardSync, remoteAudio, adminMode,
             orientationOverride, soundMode, redirectMicrophone, redirectCamera, redirectLocation,
             redirectStorage, swapMouseButtons, desktopScaleFactor, gatewayId, bypassGatewayForLocal,
-            credentialId, resolutionMode
+            credentialId, resolutionMode, inputMode
         ).also {
             it.credentialUnavailable = credentialUnavailable
             it.passwordProvided = passwordProvided
@@ -95,7 +97,7 @@ class Device(
         redirectLocation == other.redirectLocation && redirectStorage == other.redirectStorage &&
         swapMouseButtons == other.swapMouseButtons && desktopScaleFactor == other.desktopScaleFactor &&
         gatewayId == other.gatewayId && bypassGatewayForLocal == other.bypassGatewayForLocal &&
-        credentialId == other.credentialId && resolutionMode == other.resolutionMode &&
+        credentialId == other.credentialId && resolutionMode == other.resolutionMode && inputMode == other.inputMode &&
         credentialUnavailable == other.credentialUnavailable && passwordProvided == other.passwordProvided
 
     override fun hashCode(): Int = arrayOf(
@@ -103,7 +105,7 @@ class Device(
         width, height, passwordFormat, sortOrder, clipboardSync, remoteAudio, adminMode,
         orientationOverride, soundMode, redirectMicrophone, redirectCamera, redirectLocation,
         redirectStorage, swapMouseButtons, desktopScaleFactor, gatewayId, bypassGatewayForLocal,
-        credentialId, resolutionMode,
+        credentialId, resolutionMode, inputMode,
         credentialUnavailable, passwordProvided
     ).contentHashCode()
 }

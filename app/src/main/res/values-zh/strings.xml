@@ -109,6 +109,9 @@
     <string name="display_reconnect_required">显示设置需重连</string>
     <string name="direct_touch">切换到直接触摸</string>
     <string name="trackpad">切换到触控板</string>
+    <string name="input_mode">输入模式</string>
+    <string name="direct_touch_option">直接触摸</string>
+    <string name="trackpad_cursor">触控板（光标）</string>
     <string name="toggle_keyboard">显示或隐藏键盘</string>
     <string name="send_text">发送文字</string>
     <string name="reset_view">复位视图</string>

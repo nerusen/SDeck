@@ -35,7 +35,12 @@ import kotlin.math.roundToInt
  * and full Chinese IME composition.
  */
 @SuppressLint("ViewConstructor")
-class RdpDesktopView(context: Context, private val input: RdpInputDispatcher, private val modifierState: ModifierState) : View(context), Choreographer.FrameCallback {
+class RdpDesktopView(
+    context: Context,
+    private val input: RdpInputDispatcher,
+    private val modifierState: ModifierState,
+    private val onSoftKeyboardVisibilityChanged: (Boolean) -> Unit = {}
+) : View(context), Choreographer.FrameCallback {
     data class ImeDiagnostic(
         val connection: Long,
         val operation: String,
@@ -103,6 +108,7 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher, pr
     private var pendingFrame = false
     private var running = false
     private var pointerMode = false
+    private var isSoftKeyboardVisible = false
     private var cursorX = 0f
     private var cursorY = 0f
     private var lastMoveEventMs = 0L
@@ -170,12 +176,17 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher, pr
     fun viewportSnapshot(): ViewportTransform.Snapshot = viewport.snapshot()
 
     fun showKeyboard() {
+        isSoftKeyboardVisible = true
+        onSoftKeyboardVisibilityChanged(true)
         requestFocus()
         (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
             .showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
     }
 
     fun hideKeyboard() {
+        isSoftKeyboardVisible = false
+        onSoftKeyboardVisibilityChanged(false)
+        clearFocus()
         (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
             .hideSoftInputFromWindow(windowToken, 0)
     }
@@ -585,7 +596,15 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher, pr
     override fun onGenericMotionEvent(event: MotionEvent): Boolean =
         if (event.isFromSource(InputDevice.SOURCE_MOUSE)) handleMouse(event) else super.onGenericMotionEvent(event)
 
-    override fun onCheckIsTextEditor() = true
+    override fun onCheckIsTextEditor() = isSoftKeyboardVisible
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (hasWindowFocus && !isSoftKeyboardVisible) {
+            (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+                .hideSoftInputFromWindow(windowToken, 0)
+        }
+    }
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
         // Omit TYPE_TEXT_FLAG_NO_SUGGESTIONS so Chinese 9-key/26-key Pinyin, handwriting,

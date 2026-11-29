@@ -115,6 +115,9 @@ fun DeviceEditScreen(
     var redirectCamera by rememberSaveable(device?.id) { mutableStateOf(device?.redirectCamera ?: false) }
     var redirectStorage by rememberSaveable(device?.id) { mutableStateOf(device?.redirectStorage ?: false) }
     var clipboardSync by rememberSaveable(device?.id) { mutableStateOf(device?.clipboardSync ?: true) }
+    var inputMode by rememberSaveable(device?.id, appSettings.defaultInputMode) {
+        mutableStateOf(device?.inputMode ?: appSettings.defaultInputMode)
+    }
     var redirectLocation by rememberSaveable(device?.id) { mutableStateOf(device?.redirectLocation ?: false) }
 
     var adminMode by rememberSaveable(device?.id) { mutableStateOf(device?.adminMode ?: false) }
@@ -220,6 +223,10 @@ fun DeviceEditScreen(
             }
         }
 
+        CoroutineScope(Dispatchers.IO).launch {
+            app.settingsStore.setDefaultInputMode(inputMode)
+        }
+
         onSave(
             Device(
                 id = device?.id ?: 0,
@@ -244,6 +251,7 @@ fun DeviceEditScreen(
                 swapMouseButtons = swapMouseButtons,
                 desktopScaleFactor = scale,
                 resolutionMode = if (selectedResolution == "Match this device") "MATCH_DEVICE" else "PROFILE",
+                inputMode = inputMode,
                 gatewayId = gatewayId,
                 bypassGatewayForLocal = bypassGatewayForLocal,
                 credentialId = if (selectedCredentialId == "CUSTOM") "" else selectedCredentialId
@@ -423,6 +431,22 @@ fun DeviceEditScreen(
                             selectedValue = selectedResolution,
                             onSelect = { selectedResolution = it },
                             enabled = !isSaving
+                        )
+
+                        Text(
+                            stringResource(R.string.input_mode),
+                            style = SDeckType.secondary.copy(color = SDeckTheme.colors.textSecondary)
+                        )
+                        SegmentedControl(
+                            options = listOf("DIRECT_TOUCH", "TRACKPAD"),
+                            selectedOption = inputMode,
+                            onOptionSelected = { if (!isSaving) inputMode = it },
+                            optionLabel = {
+                                stringResource(
+                                    if (it == "TRACKPAD") R.string.trackpad_cursor
+                                    else R.string.direct_touch_option
+                                )
+                            }
                         )
 
                         if (selectedResolution == "Custom") {

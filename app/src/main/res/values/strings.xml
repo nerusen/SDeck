@@ -117,6 +117,9 @@ RDP passwords are not sent and the legacy cloud file is untouched. Import preser
     <string name="display_reconnect_required">Reconnect to apply display settings</string>
     <string name="direct_touch">Switch to direct touch</string>
     <string name="trackpad">Switch to trackpad</string>
+    <string name="input_mode">Input mode</string>
+    <string name="direct_touch_option">Direct touch</string>
+    <string name="trackpad_cursor">Trackpad (Cursor)</string>
     <string name="toggle_keyboard">Show or hide keyboard</string>
     <string name="send_text">Send text</string>
     <string name="reset_view">Reset view</string>

@@ -54,6 +54,7 @@ struct RdpTransfer {
     uint8_t text_utf16[RDPSYNC_TEXT_OFFER_MAX_UTF16];
 };
 static JavaVM* g_clipboard_vm;
+static atomic_int g_cliprdr_ready = 0;
 void rdpsync_transfer_set_java_vm(JavaVM* vm) { g_clipboard_vm = vm; }
 static atomic_uint_fast64_t next_token = 1;
 static atomic_uint_fast64_t next_wire_id = 1;
@@ -294,6 +295,7 @@ static UINT ready_callback(CliprdrClientContext* c,const CLIPRDR_MONITOR_READY* 
     UINT rc=control_admit(t,24);if(rc)return rc;rc=c->ClientCapabilities(c,&caps);if(rc)return rc;
     pthread_mutex_lock(&t->mutex);
     t->ready=1;
+    atomic_store(&g_cliprdr_ready,1);
     t->capability=t->file_only_blocked?-2:(t->peer_files?1:-1);
     if(!t->file_only_blocked)t->advertise=1;
     if(t->text_utf16_len>0)t->advertise_text=1;
@@ -302,22 +304,28 @@ static UINT ready_callback(CliprdrClientContext* c,const CLIPRDR_MONITOR_READY* 
     return CHANNEL_RC_OK;
 }
 static UINT formats_callback(CliprdrClientContext* c,const CLIPRDR_FORMAT_LIST* f) {
-    RdpTransfer* t=transfer_from(c);if(!t||!f)return ERROR_INVALID_PARAMETER;uint32_t format=0;
+    RdpTransfer* t=transfer_from(c);if(!t||!f)return ERROR_INVALID_PARAMETER;
+    int has_unicode=0,has_text=0,has_file=0;
     if(f->numFormats<=256&&(!f->numFormats||f->formats))for(UINT32 i=0;i<f->numFormats;i++) {
-        if(f->formats[i].formatName&&!strcmp(f->formats[i].formatName,"FileGroupDescriptorW"))format=f->formats[i].formatId;
-        if(f->formats[i].formatId==13U)format=13U;
-        else if(format==0&&f->formats[i].formatId==1U)format=1U;
+        if(f->formats[i].formatId==13U)has_unicode=1;
+        else if(f->formats[i].formatId==1U)has_text=1;
+        else if(f->formats[i].formatName&&!strcmp(f->formats[i].formatName,"FileGroupDescriptorW"))has_file=1;
     }
-    pthread_mutex_lock(&t->mutex);
-    const int text_only=t->file_only_blocked;
-    t->remote_format=format;
-    if(format==13U||format==1U)t->request_list=1;
-    if(t->receive_token)clear_receive(t,TF_STALE);
-    pthread_mutex_unlock(&t->mutex);
-    UINT rc=text_only?CHANNEL_RC_OK:control_admit(t,8);
-    if(rc)return rc;
     CLIPRDR_FORMAT_LIST_RESPONSE response={.common={.msgFlags=CB_RESPONSE_OK}};
-    return c->ClientFormatListResponse(c,&response);
+    UINT rc=c->ClientFormatListResponse(c,&response);
+    if(rc)return rc;
+    if(has_unicode||has_text) {
+        pthread_mutex_lock(&t->mutex);
+        t->remote_format=has_unicode?13U:1U;
+        t->list_inflight=1;
+        t->request_list=0;
+        pthread_mutex_unlock(&t->mutex);
+        CLIPRDR_FORMAT_DATA_REQUEST dataRequest={
+            .requestedFormatId=has_unicode?13U:1U
+        };
+        rc=c->ClientFormatDataRequest(c,&dataRequest);
+    }
+    return rc;
 }
 static UINT format_reply_callback(CliprdrClientContext* c,const CLIPRDR_FORMAT_LIST_RESPONSE* p) {
     RdpTransfer* t=transfer_from(c);if(!t||!p)return ERROR_INVALID_PARAMETER;
@@ -369,42 +377,50 @@ static UINT format_data_callback(CliprdrClientContext* c,const CLIPRDR_FORMAT_DA
         int rc=p->common.msgFlags!=CB_RESPONSE_OK?TF_INVALID:rdpsync_transfer_parse_manifest(p->requestedFormatData,p->common.dataLen,t->received,&t->receive_count,&t->receive_total);
         t->error=rc;t->phase=rc?5:2;
     }
-    char* utf8=NULL;
-    if(p->common.msgFlags==CB_RESPONSE_OK && data && data_len>0 &&
-       (remote_format==13U||remote_format==1U)) {
-        if(remote_format==13U) {
-            size_t units=data_len/sizeof(uint16_t);
-            utf8=rdpsync_utf16_to_utf8((const uint16_t*)data,units,NULL);
-        } else {
-            size_t len=data_len;
-            while(len>0&&data[len-1]==0)--len;
-            utf8=malloc(len+1);
-            if(utf8){memcpy(utf8,data,len);utf8[len]=0;}
-        }
-    }
+    const int ok=(p->common.msgFlags & CB_RESPONSE_OK)!=0;
     pthread_mutex_unlock(&t->mutex);
-    if(utf8) {
-        JNIEnv* env=NULL;
-        int attached=0;
-        if(g_clipboard_vm) {
-            if((*g_clipboard_vm)->GetEnv(g_clipboard_vm,(void**)&env,JNI_VERSION_1_6)!=JNI_OK) {
-                attached=(*g_clipboard_vm)->AttachCurrentThread(g_clipboard_vm,&env,NULL)==JNI_OK;
-            }
+    if(!ok || !data || data_len==0 || (remote_format!=13U && remote_format!=1U))
+        return CHANNEL_RC_OK;
+
+    JNIEnv* env=NULL;
+    int attached=0;
+    if(g_clipboard_vm) {
+        if((*g_clipboard_vm)->GetEnv(g_clipboard_vm,(void**)&env,JNI_VERSION_1_6)!=JNI_OK) {
+            attached=(*g_clipboard_vm)->AttachCurrentThread(g_clipboard_vm,&env,NULL)==JNI_OK;
         }
-        if(env) {
-            jclass cls=(*env)->FindClass(env,"com/rdp/sync/network/RdpConnector");
-            if(cls) {
-                jmethodID callback=(*env)->GetStaticMethodID(env,cls,"onRemoteClipboardText","(Ljava/lang/String;)V");
-                if(callback) {
-                    jstring text=(*env)->NewStringUTF(env,utf8);
-                    if(text){(*env)->CallStaticVoidMethod(env,cls,callback,text);(*env)->DeleteLocalRef(env,text);}
-                }
-                (*env)->DeleteLocalRef(env,cls);
-            }
-        }
-        if(attached) (*g_clipboard_vm)->DetachCurrentThread(g_clipboard_vm);
-        free(utf8);
     }
+    if(env) {
+        jclass cls=(*env)->FindClass(env,"com/rdp/sync/network/RdpConnector");
+        if(cls) {
+            jmethodID callback=(*env)->GetStaticMethodID(env,cls,"onRemoteClipboardText","(Ljava/lang/String;)V");
+            if(callback) {
+                jstring text=NULL;
+                if(remote_format==13U) {
+                    const uint16_t* ptr=(const uint16_t*)data;
+                    jsize utf16_units=(jsize)(data_len/2);
+                    while(utf16_units>0 && ptr[utf16_units-1]==0) utf16_units--;
+                    if(utf16_units>0)
+                        text=(*env)->NewString(env,(const jchar*)ptr,utf16_units);
+                } else {
+                    size_t len=data_len;
+                    while(len>0 && data[len-1]==0) --len;
+                    char* utf8=(char*)malloc(len+1);
+                    if(utf8) {
+                        memcpy(utf8,data,len);
+                        utf8[len]='\0';
+                        text=(*env)->NewStringUTF(env,utf8);
+                        free(utf8);
+                    }
+                }
+                if(text) {
+                    (*env)->CallStaticVoidMethod(env,cls,callback,text);
+                    (*env)->DeleteLocalRef(env,text);
+                }
+            }
+            (*env)->DeleteLocalRef(env,cls);
+        }
+    }
+    if(attached) (*g_clipboard_vm)->DetachCurrentThread(g_clipboard_vm);
     return CHANNEL_RC_OK;
 }
 static UINT lock_callback(CliprdrClientContext* c,const CLIPRDR_LOCK_CLIPBOARD_DATA* p) {
@@ -488,6 +504,7 @@ void rdpsync_transfer_attach(RdpTransfer* t,CliprdrClientContext* c) {
     c->ServerFileContentsRequest=contents_request_callback;c->ServerFileContentsResponse=contents_response_callback;pthread_mutex_unlock(&t->mutex);
 }
 void rdpsync_transfer_detach(RdpTransfer* t,CliprdrClientContext* c) {
+    atomic_store(&g_cliprdr_ready,0);
     if(!t)return;pthread_mutex_lock(&t->mutex);if(!c||t->context==c){if(c)c->custom=NULL;t->context=NULL;t->ready=0;t->capability=t->file_only_blocked?-2:-1;t->text_utf8_len=0;t->text_utf16_len=0;t->advertise_text=0;close_offer(t);clear_receive(t,TF_DISCONNECTED);if(t->text_cond_ready)pthread_cond_broadcast(&t->text_cond);}pthread_mutex_unlock(&t->mutex);
 }
 UINT rdpsync_transfer_pump_ex(RdpTransfer* t, int* did_send_out) {
