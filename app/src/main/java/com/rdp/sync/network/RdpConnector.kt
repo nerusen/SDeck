@@ -31,6 +31,7 @@ object RdpConnector {
     external fun nativeConnect7(host: String, port: Int, username: String, password: String, domain: String, serverName: String, width: Int, height: Int, enableTouchInput: Boolean, compatMode: Boolean, expectedFingerprint: String, fileTransferEnabled: Boolean, sharedSpaceMode: Int): Int
     external fun nativeConnect8(host: String, port: Int, username: String, password: String, domain: String, serverName: String, width: Int, height: Int, enableTouchInput: Boolean, compatMode: Boolean, expectedFingerprint: String, fileTransferEnabled: Boolean, sharedSpaceMode: Int, hardwareDecode: Boolean, clipboardSync: Boolean, remoteAudio: Boolean, adminMode: Boolean): Int
     external fun nativeConnect9(host: String, port: Int, username: String, password: String, domain: String, serverName: String, width: Int, height: Int, enableTouchInput: Boolean, compatMode: Boolean, expectedFingerprint: String, fileTransferEnabled: Boolean, sharedSpaceMode: Int, hardwareDecode: Boolean, clipboardSync: Boolean, remoteAudio: Boolean, adminMode: Boolean, scalingPercent: Int): Int
+    external fun nativeConnect10(host: String, port: Int, username: String, password: String, domain: String, serverName: String, width: Int, height: Int, enableTouchInput: Boolean, compatMode: Boolean, expectedFingerprint: String, fileTransferEnabled: Boolean, sharedSpaceMode: Int, hardwareDecode: Boolean, clipboardSync: Boolean, remoteAudio: Boolean, adminMode: Boolean, scalingPercent: Int, launchMode: String, remoteAppProgram: String, remoteAppArgs: String, remoteAppWorkDir: String): Int
     external fun nativeSetPhoneStorageRoot(path: String): Boolean
     external fun nativeSharedDriveState(): LongArray
     external fun nativeSharedDriveRevoke(expectedGeneration: Long): Int
@@ -249,7 +250,7 @@ object RdpConnector {
 
     data class FrameBitmap(val bitmap: Bitmap, val frameId: Long, val dirtyRect: Rect)
 
-    fun connectDevice(host: String, port: Int, username: String, password: String, domain: String, rdpServerName: String = "", width: Int = 1280, height: Int = 720, enableTouchInput: Boolean = true, compatibilityMode: Boolean = false, expectedFingerprint: String = "", fileTransferEnabled: Boolean = false, sharedDriveMode: SharedDriveMode = SharedDriveMode.OFF, hardwareDecode: Boolean = false, clipboardSync: Boolean = true, remoteAudio: Boolean = true, adminMode: Boolean = false, scalingPercent: Int = 100, customTransferFolderPath: String = ""): Boolean {
+    fun connectDevice(host: String, port: Int, username: String, password: String, domain: String, rdpServerName: String = "", width: Int = 1280, height: Int = 720, enableTouchInput: Boolean = true, compatibilityMode: Boolean = false, expectedFingerprint: String = "", fileTransferEnabled: Boolean = false, sharedDriveMode: SharedDriveMode = SharedDriveMode.OFF, hardwareDecode: Boolean = false, clipboardSync: Boolean = true, remoteAudio: Boolean = true, adminMode: Boolean = false, scalingPercent: Int = 100, customTransferFolderPath: String = "", launchMode: String = "DESKTOP", remoteAppProgram: String = "", remoteAppArgs: String = "", remoteAppWorkDir: String = ""): Boolean {
         if (!nativeInitialized) {
             lastKotlinError = "远程桌面运行目录未初始化，请重新打开应用并检查本机存储空间。"
             return false
@@ -288,10 +289,10 @@ object RdpConnector {
             } else if (effectiveDriveMode == SharedDriveMode.OFF && ctx != null) {
                 nativeSetPhoneStorageRoot("")
             }
-            val result = nativeConnect9(
+            val result = nativeConnect10(
                 host.trim(), port, username.trim(), password, domain.trim(), rdpServerName.trim(),
                 width, height, enableTouchInput, compatibilityMode, expectedFingerprint, fileTransferEnabled, effectiveDriveMode.nativeValue,
-                !compatibilityMode && hardwareDecode, clipboardSync, remoteAudio, adminMode, scalingPercent.coerceIn(100, 500)
+                !compatibilityMode && hardwareDecode, clipboardSync, remoteAudio, adminMode, scalingPercent.coerceIn(100, 500), launchMode, remoteAppProgram, remoteAppArgs, remoteAppWorkDir
             )
             Log.d(TAG, "Connect result: $result")
             result == 1

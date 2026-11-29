@@ -648,13 +648,30 @@ class RdpDesktopView(
             override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean =
                 observed("commit", text?.length ?: -1) {
                     val textString = text?.toString().orEmpty()
-                    buffer.commit(textString)
-                    // If modifiers latched, release them after first character
-                    if (modifierState.hasModifiers && textString.isNotEmpty()) {
-                        if (modifierState.ctrlLatched) { input.enqueueKey(0x1D, false); modifierState.ctrlLatched = false }
-                        if (modifierState.altLatched) { input.enqueueKey(0x38, false); modifierState.altLatched = false }
-                        if (modifierState.shiftLatched) { input.enqueueKey(0x2A, false); modifierState.shiftLatched = false }
-                        if (modifierState.metaLatched) { input.enqueueKey(0xE05B, false); modifierState.metaLatched = false }
+                    val activeModifier = modifierState.hasModifiers
+                    if (activeModifier && textString.isNotEmpty()) {
+                        textString.forEach { character ->
+                            val scancode = when (character.lowercaseChar()) {
+                                'a' -> 0x1E; 'b' -> 0x30; 'c' -> 0x2E; 'd' -> 0x20
+                                'e' -> 0x12; 'f' -> 0x21; 'g' -> 0x22; 'h' -> 0x23
+                                'i' -> 0x17; 'j' -> 0x24; 'k' -> 0x25; 'l' -> 0x26
+                                'm' -> 0x32; 'n' -> 0x31; 'o' -> 0x18; 'p' -> 0x19
+                                'q' -> 0x10; 'r' -> 0x13; 's' -> 0x1F; 't' -> 0x14
+                                'u' -> 0x16; 'v' -> 0x2F; 'w' -> 0x11; 'x' -> 0x2D
+                                'y' -> 0x15; 'z' -> 0x2C; '\n' -> 0x1C; '\t' -> 0x0F
+                                ' ' -> 0x39; in '0'..'9' -> 0x0B + (character - '0')
+                                else -> 0
+                            }
+                            if (scancode != 0) input.enqueueKeyStroke(scancode)
+                        }
+                    } else {
+                        buffer.commit(textString)
+                    }
+                    if (textString.isNotEmpty()) {
+                        if (modifierState.isLatched(ModifierState.CTRL)) { input.enqueueKey(0x1D, false); modifierState.releaseLatched(ModifierState.CTRL) }
+                        if (modifierState.isLatched(ModifierState.ALT)) { input.enqueueKey(0x38, false); modifierState.releaseLatched(ModifierState.ALT) }
+                        if (modifierState.isLatched(ModifierState.SHIFT)) { input.enqueueKey(0x2A, false); modifierState.releaseLatched(ModifierState.SHIFT) }
+                        if (modifierState.isLatched(ModifierState.META)) { input.enqueueKey(0xE05B, false); modifierState.releaseLatched(ModifierState.META) }
                     }
                     true
                 }

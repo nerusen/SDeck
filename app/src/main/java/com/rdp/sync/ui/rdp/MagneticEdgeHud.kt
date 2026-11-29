@@ -143,6 +143,8 @@ internal fun MagneticEdgeHud(
     imeVisible: Boolean,
     pointerMode: Boolean,
     connected: Boolean,
+    rxBytes: Long = 0,
+    txBytes: Long = 0,
     onKeyboard: () -> Unit,
     onPointerMode: () -> Unit,
     onChromeMode: () -> Unit,
@@ -335,11 +337,7 @@ internal fun MagneticEdgeHud(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = if (peerIsUnix) {
-                                        context.getString(R.string.hud_os_ubuntu_linux)
-                                    } else {
-                                        context.getString(R.string.hud_os_windows_rdp)
-                                    },
+                                    text = "${if (peerIsUnix) context.getString(R.string.hud_os_ubuntu_linux) else context.getString(R.string.hud_os_windows_rdp)} · ↓ ${formatHudBytes(rxBytes)} · ↑ ${formatHudBytes(txBytes)}",
                                     color = colors.textSecondary,
                                     style = MaterialTheme.typography.labelSmall,
                                     maxLines = 1,
@@ -538,24 +536,28 @@ internal fun SessionImeQuickBar(
                     .horizontalScroll(rememberScrollState())
             ) {
                 HudLatchChip("Ctrl", latchedCtrl) {
-                    latchedCtrl = !latchedCtrl
+                    val before = modifierState.ctrlLatched
+                    latchedCtrl = modifierState.tap(ModifierState.CTRL)
                     modifierState.ctrlLatched = latchedCtrl
-                    input.enqueueKey(0x1D, latchedCtrl)
+                    if (!before) input.enqueueKey(0x1D, true) else if (!latchedCtrl) input.enqueueKey(0x1D, false)
                 }
                 HudLatchChip("Alt", latchedAlt) {
-                    latchedAlt = !latchedAlt
+                    val before = modifierState.altLatched
+                    latchedAlt = modifierState.tap(ModifierState.ALT)
                     modifierState.altLatched = latchedAlt
-                    input.enqueueKey(0x38, latchedAlt)
+                    if (!before) input.enqueueKey(0x38, true) else if (!latchedAlt) input.enqueueKey(0x38, false)
                 }
                 HudLatchChip("Shift", latchedShift) {
-                    latchedShift = !latchedShift
+                    val before = modifierState.shiftLatched
+                    latchedShift = modifierState.tap(ModifierState.SHIFT)
                     modifierState.shiftLatched = latchedShift
-                    input.enqueueKey(0x2A, latchedShift)
+                    if (!before) input.enqueueKey(0x2A, true) else if (!latchedShift) input.enqueueKey(0x2A, false)
                 }
                 HudLatchChip("Win", latchedMeta) {
-                    latchedMeta = !latchedMeta
+                    val before = modifierState.metaLatched
+                    latchedMeta = modifierState.tap(ModifierState.META)
                     modifierState.metaLatched = latchedMeta
-                    input.enqueueKey(0xE05B, latchedMeta)
+                    if (!before) input.enqueueKey(0xE05B, true) else if (!latchedMeta) input.enqueueKey(0xE05B, false)
                 }
                 HudKeyChip("Esc", true) { input.enqueueKeyStroke(0x01); releaseLatched() }
                 HudKeyChip("Tab", true) { input.enqueueKeyStroke(0x0F); releaseLatched() }
@@ -691,6 +693,14 @@ private fun HudActionRow(icon: ImageVector, label: String, enabled: Boolean, onC
 }
 
 @Composable
+private fun formatHudBytes(bytes: Long): String {
+    if (bytes < 1024) return "$bytes B"
+    val kb = bytes / 1024.0
+    if (kb < 1024) return "%.1f KB".format(kb)
+    val mb = kb / 1024.0
+    return if (mb < 1024) "%.1f MB".format(mb) else "%.1f GB".format(mb / 1024.0)
+}
+
 private fun HudMiniActionButton(label: String, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val colors = SDeckTheme.colors
     Surface(

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="shortcut_quick_connect" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/shortcut_quick_connect" android:shortcutLongLabel="@string/shortcut_quick_connect_long">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.nelsencreative.sdeck" android:targetClass="com.rdp.sync.MainActivity"><extra android:name="EXTRA_SHORTCUT_ACTION" android:value="QUICK_CONNECT" /></intent>
+    </shortcut>
+    <shortcut android:shortcutId="shortcut_settings" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/shortcut_settings" android:shortcutLongLabel="@string/shortcut_settings">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.nelsencreative.sdeck" android:targetClass="com.rdp.sync.MainActivity"><extra android:name="EXTRA_SHORTCUT_ACTION" android:value="SETTINGS" /></intent>
+    </shortcut>
+    <shortcut android:shortcutId="shortcut_credentials" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/shortcut_credentials" android:shortcutLongLabel="@string/shortcut_credentials">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.nelsencreative.sdeck" android:targetClass="com.rdp.sync.MainActivity"><extra android:name="EXTRA_SHORTCUT_ACTION" android:value="CREDENTIALS" /></intent>
+    </shortcut>
+    <shortcut android:shortcutId="shortcut_add_connection" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/shortcut_add_connection" android:shortcutLongLabel="@string/shortcut_add_connection">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.nelsencreative.sdeck" android:targetClass="com.rdp.sync.MainActivity"><extra android:name="EXTRA_SHORTCUT_ACTION" android:value="ADD_CONNECTION" /></intent>
+    </shortcut>
+</shortcuts>

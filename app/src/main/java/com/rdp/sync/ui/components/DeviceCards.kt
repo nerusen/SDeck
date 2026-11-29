@@ -33,8 +33,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.rdp.sync.R
 import com.rdp.sync.data.SessionPreviewStore
+import com.rdp.sync.database.DeviceDatabase
+import com.rdp.sync.data.DeviceTrafficSummary
+import kotlinx.coroutines.flow.first
 import com.rdp.sync.network.ServerProbeResult
 import com.rdp.sync.ui.designsystem.theme.SDeckTheme
 import com.rdp.sync.ui.designsystem.tokens.SDeckShape
@@ -165,6 +169,18 @@ fun DevicePreviewCard(
                     }
                 }
             }
+            if (pinned) {
+                Row(
+                    Modifier.align(Alignment.TopEnd).padding(10.dp).clip(SDeckShape.control)
+                        .background(c.surfaceElevated).border(1.dp, c.border, SDeckShape.control)
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Icon(Icons.Default.PushPin, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(12.dp))
+                    Text(stringResource(R.string.pinned), style = SDeckType.labelSmall.copy(color = c.textSecondary, fontSize = 11.sp))
+                }
+            }
             Spacer(
                 Modifier
                     .fillMaxWidth()
@@ -203,19 +219,6 @@ fun DevicePreviewCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (pinned) {
-                        Row(
-                            Modifier.clip(SDeckShape.control)
-                                .background(c.surfaceElevated)
-                                .border(1.dp, c.border, SDeckShape.control)
-                                .padding(horizontal = 6.dp, vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Icon(Icons.Default.PushPin, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(11.dp))
-                            Text(stringResource(R.string.pinned), style = SDeckType.labelSmall.copy(color = c.textSecondary))
-                        }
-                    }
                 }
                 Text(
                     device.hostPort,

@@ -28,6 +28,15 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.rdp.sync.R
 import com.rdp.sync.data.Device
+import com.rdp.sync.data.SessionHistoryEntity
+import com.rdp.sync.data.DeviceTrafficSummary
+import com.rdp.sync.database.DeviceDatabase
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import com.rdp.sync.network.SharedDriveMode
 import com.rdp.sync.storage.PhoneStorageAccess
 import com.rdp.sync.ui.components.*
@@ -109,6 +118,14 @@ fun DeviceDetailScreen(
     }
 
     val activeMountReady = shareEnabled && hasFileAccess
+    val dao = remember(context) { DeviceDatabase.getDatabase(context).sessionHistoryDao() }
+    val history by produceState(initialValue = emptyList<SessionHistoryEntity>(), device.id) {
+        dao.observeHistoryForDevice(device.id).collect { value = it }
+    }
+    val summary by produceState(initialValue = DeviceTrafficSummary(0, 0), device.id) {
+        dao.observeTotalBytesForDevice(device.id).collect { value = it ?: DeviceTrafficSummary(0, 0) }
+    }
+    val uiScope = rememberCoroutineScope()
 
     Box(Modifier.fillMaxSize().background(SDeckTheme.colors.canvas)) {
         val safe = WindowInsets.safeDrawing.asPaddingValues()
@@ -253,6 +270,36 @@ fun DeviceDetailScreen(
                     }
                 }
 
+                Box(Modifier.clip(SDeckShape.card).background(SDeckTheme.colors.surface).border(SDeckShape.hairline, SDeckTheme.colors.border, SDeckShape.card)) {
+                    Column(Modifier.padding(SDeckSpace.s16), verticalArrangement = Arrangement.spacedBy(SDeckSpace.s12)) {
+                        SectionHeader(stringResource(R.string.data_usage_session_history))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(SDeckSpace.s8)) {
+                            Box(Modifier.weight(1f).clip(SDeckShape.control).background(c.surfaceElevated).border(SDeckShape.hairline, c.border, SDeckShape.control).padding(SDeckSpace.s12)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(stringResource(R.string.downloaded_rx), style = SDeckType.labelSmall.copy(color = c.textSecondary))
+                                    Text(formatBytes(summary.totalRx ?: 0), style = SDeckType.metricSmall.copy(color = c.textPrimary))
+                                }
+                            }
+                            Box(Modifier.weight(1f).clip(SDeckShape.control).background(c.surfaceElevated).border(SDeckShape.hairline, c.border, SDeckShape.control).padding(SDeckSpace.s12)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(stringResource(R.string.uploaded_tx), style = SDeckType.labelSmall.copy(color = c.textSecondary))
+                                    Text(formatBytes(summary.totalTx ?: 0), style = SDeckType.metricSmall.copy(color = c.textPrimary))
+                                }
+                            }
+                        }
+                        history.take(20).forEach { entry ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(entry.startedAt)), style = SDeckType.secondary.copy(color = c.textPrimary))
+                                    Text(formatDuration(entry.durationSeconds), style = SDeckType.labelSmall.copy(color = c.textSecondary))
+                                }
+                                Text("↓ ${formatBytes(entry.rxBytes)} · ↑ ${formatBytes(entry.txBytes)}", style = SDeckType.labelSmall.copy(color = c.textSecondary))
+                            }
+                        }
+                        SDeckButton(text = stringResource(R.string.clear_log), onClick = { uiScope.launch(Dispatchers.IO) { dao.clearForDevice(device.id) } }, variant = SDeckButtonVariant.Default, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(SDeckSpace.s8)
@@ -371,4 +418,21 @@ private fun DetailRow(label: String, value: String) {
 @Composable
 fun MetricText(value: String, unit: String?, modifier: Modifier = Modifier, large: Boolean = true) {
     com.rdp.sync.ui.designsystem.components.MetricText(value, unit, modifier, large)
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes < 1024) return "$bytes B"
+    val kb = bytes / 1024.0
+    if (kb < 1024) return "%.1f KB".format(kb)
+    val mb = kb / 1024.0
+    if (mb < 1024) return "%.1f MB".format(mb)
+    return "%.1f GB".format(mb / 1024.0)
+}
+
+private fun formatDuration(seconds: Long): String {
+    val hours = seconds / 3600
+    val minutes = (seconds % 3600) / 60
+    val secs = seconds % 60
+    return if (hours > 0) "%dh %dm %02ds".format(hours, minutes, secs)
+    else "%dm %02ds".format(minutes, secs)
 }

@@ -39,6 +39,7 @@ size_t rdpsync_transfer_write_manifest(const RdpTransferFile* files, size_t coun
 RdpTransfer* rdpsync_transfer_new(uint64_t generation, int enabled);
 void rdpsync_transfer_free(RdpTransfer* transfer); /* after channel worker joined */
 void rdpsync_transfer_attach(RdpTransfer* transfer, CliprdrClientContext* context);
+void rdpsync_transfer_set_clipboard_callback(JNIEnv* env, jobject connector);
 void rdpsync_transfer_detach(RdpTransfer* transfer, CliprdrClientContext* context);
 /* Owner-loop pump sends commands queued by JNI; callbacks are mutex protected. */
 UINT rdpsync_transfer_pump(RdpTransfer* transfer);

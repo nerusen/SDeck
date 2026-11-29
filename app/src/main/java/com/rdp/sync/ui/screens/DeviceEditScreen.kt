@@ -122,6 +122,10 @@ fun DeviceEditScreen(
 
     var adminMode by rememberSaveable(device?.id) { mutableStateOf(device?.adminMode ?: false) }
     var swapMouseButtons by rememberSaveable(device?.id) { mutableStateOf(device?.swapMouseButtons ?: false) }
+    var launchMode by rememberSaveable(device?.id) { mutableStateOf(device?.launchMode ?: "DESKTOP") }
+    var remoteAppProgram by rememberSaveable(device?.id) { mutableStateOf(device?.remoteAppProgram.orEmpty()) }
+    var remoteAppArgs by rememberSaveable(device?.id) { mutableStateOf(device?.remoteAppArgs.orEmpty()) }
+    var remoteAppWorkDir by rememberSaveable(device?.id) { mutableStateOf(device?.remoteAppWorkDir.orEmpty()) }
 
     // Task 6: Permission launchers for runtime permissions
     val micPermissionLauncher = rememberLauncherForActivityResult(
@@ -254,7 +258,11 @@ fun DeviceEditScreen(
                 inputMode = inputMode,
                 gatewayId = gatewayId,
                 bypassGatewayForLocal = bypassGatewayForLocal,
-                credentialId = if (selectedCredentialId == "CUSTOM") "" else selectedCredentialId
+                credentialId = if (selectedCredentialId == "CUSTOM") "" else selectedCredentialId,
+                launchMode = launchMode,
+                remoteAppProgram = remoteAppProgram.trim(),
+                remoteAppArgs = remoteAppArgs.trim(),
+                remoteAppWorkDir = remoteAppWorkDir.trim()
             )
         )
     }
@@ -605,6 +613,44 @@ fun DeviceEditScreen(
                             },
                             enabled = !isSaving
                         )
+                    }
+                }
+
+                Box(Modifier.clip(SDeckShape.card).background(SDeckTheme.colors.surface).border(SDeckShape.hairline, SDeckTheme.colors.border, SDeckShape.card)) {
+                    Column(
+                        Modifier.padding(SDeckSpace.s16),
+                        verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16)
+                    ) {
+                        SectionHeader(stringResource(R.string.application_launch_mode))
+                        SDeckDropdown(
+                            label = stringResource(R.string.application_launch_mode),
+                            options = listOf(
+                                "DESKTOP" to stringResource(R.string.launch_full_desktop),
+                                "ALTERNATE_SHELL" to stringResource(R.string.launch_alternate_shell),
+                                "REMOTE_APP" to stringResource(R.string.launch_remote_app)
+                            ),
+                            selectedValue = launchMode,
+                            onSelect = { launchMode = it },
+                            enabled = !isSaving
+                        )
+                        if (launchMode != "DESKTOP") {
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(SDeckSpace.s8)) {
+                                val presets = listOf(
+                                    "code" to R.string.app_preset_vscode,
+                                    "chrome" to R.string.app_preset_chrome,
+                                    "msedge" to R.string.app_preset_edge,
+                                    "explorer.exe" to R.string.app_preset_explorer,
+                                    "powershell.exe" to R.string.app_preset_powershell
+                                )
+                                presets.forEach { (program, label) ->
+                                    SDeckButton(text = stringResource(label), onClick = { remoteAppProgram = program }, variant = SDeckButtonVariant.Default)
+                                }
+                                SDeckButton(text = stringResource(R.string.app_preset_custom), onClick = { remoteAppProgram = "" }, variant = SDeckButtonVariant.Default)
+                            }
+                            SDeckTextField(value = remoteAppProgram, onValueChange = { remoteAppProgram = it }, label = stringResource(R.string.remote_app_program), mono = true, singleLine = true, enabled = !isSaving)
+                            SDeckTextField(value = remoteAppArgs, onValueChange = { remoteAppArgs = it }, label = stringResource(R.string.remote_app_args), mono = true, singleLine = true, enabled = !isSaving)
+                            if (launchMode == "ALTERNATE_SHELL") SDeckTextField(value = remoteAppWorkDir, onValueChange = { remoteAppWorkDir = it }, label = stringResource(R.string.remote_app_workdir), mono = true, singleLine = true, enabled = !isSaving)
+                        }
                     }
                 }
 

@@ -28,6 +28,27 @@ class ModifierState {
         set(value) { if (value) state.getAndUpdate { it or META_MASK } else state.getAndUpdate { it and META_MASK.inv() } }
     
     val hasModifiers: Boolean get() = state.get() != 0
+
+    fun isLatched(mask: Int): Boolean = (state.get() and mask) != 0
+    fun isLocked(mask: Int): Boolean = (state.get() and (mask shl 4)) != 0
+
+    fun tap(mask: Int): Boolean {
+        while (true) {
+            val current = state.get()
+            val latched = (current and mask) != 0
+            val locked = (current and (mask shl 4)) != 0
+            val updated = when {
+                latched -> (current and mask.inv()) or (mask shl 4)
+                locked -> current and (mask shl 4).inv()
+                else -> current or mask
+            }
+            if (state.compareAndSet(current, updated)) return (updated and (mask or (mask shl 4))) != 0
+        }
+    }
+
+    fun releaseLatched(mask: Int) {
+        state.getAndUpdate { it and mask.inv() }
+    }
     
     fun releaseAll() { state.set(0) }
     
@@ -36,5 +57,9 @@ class ModifierState {
         private const val ALT_MASK = 1 shl 1
         private const val SHIFT_MASK = 1 shl 2
         private const val META_MASK = 1 shl 3
+        const val CTRL = CTRL_MASK
+        const val ALT = ALT_MASK
+        const val SHIFT = SHIFT_MASK
+        const val META = META_MASK
     }
 }

@@ -34,6 +34,10 @@ import android.app.PictureInPictureParams
 import android.net.Uri
 import android.util.Rational
 import androidx.activity.compose.BackHandler
+import android.net.TrafficStats
+import android.os.Process
+import com.rdp.sync.data.SessionHistoryEntity
+import com.rdp.sync.service.RdpSessionForegroundService
 import androidx.activity.ComponentActivity
 import androidx.core.util.Consumer
 import androidx.compose.foundation.background
@@ -247,6 +251,12 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     var showPipPermissionDialog by remember { mutableStateOf(false) }
     var diagnostics by remember { mutableStateOf("") }
     var showReconnect by remember { mutableStateOf(false) }
+    var showDisconnectConfirmDialog by remember { mutableStateOf(false) }
+    val sessionStartedAt = remember(device.id) { System.currentTimeMillis() }
+    val baselineRx = remember(device.id) { TrafficStats.getUidRxBytes(Process.myUid()).coerceAtLeast(0) }
+    val baselineTx = remember(device.id) { TrafficStats.getUidTxBytes(Process.myUid()).coerceAtLeast(0) }
+    var liveRxBytes by remember(device.id) { mutableLongStateOf(0) }
+    var liveTxBytes by remember(device.id) { mutableLongStateOf(0) }
     var autoReconnectCountdown by remember(endpoint, attempt, credentialsUnavailable) { mutableIntStateOf(-1) }
     var autoReconnectAttempts by remember(endpoint, attempt, credentialsUnavailable) { mutableIntStateOf(0) }
     var desktopView by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf<RdpDesktopView?>(null) }
@@ -382,7 +392,11 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                             scalingPercent = profileDisplay.scalingPercent,
                             customTransferFolderPath = appSettings.customTransferFolderPath.ifBlank {
                                 context.getExternalFilesDir("SDeckTransfer")?.absolutePath.orEmpty()
-                            }
+                            },
+                            launchMode = device.launchMode,
+                            remoteAppProgram = device.remoteAppProgram,
+                            remoteAppArgs = device.remoteAppArgs,
+                            remoteAppWorkDir = device.remoteAppWorkDir
                         )
                         connected to RdpConnector.sessionGeneration()
                     }
@@ -573,11 +587,21 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         }
     } else null
 
+    BackHandler(enabled = true) {
+        if (!showDisconnectConfirmDialog) showDisconnectConfirmDialog = true
+    }
+
+    LaunchedEffect(isConnected) {
+        if (isConnected) while (true) {
+            liveRxBytes = (TrafficStats.getUidRxBytes(Process.myUid()).coerceAtLeast(0) - baselineRx).coerceAtLeast(0)
+            liveTxBytes = (TrafficStats.getUidTxBytes(Process.myUid()).coerceAtLeast(0) - baselineTx).coerceAtLeast(0)
+            kotlinx.coroutines.delay(1000)
+        }
+    }
+
     fun exitSession() {
         desktopView?.getCurrentFrameBitmap()?.let { frame ->
-            uiScope.launch(Dispatchers.IO) {
-                SessionPreviewStore.saveSessionSnapshot(context, device.id, frame)
-            }
+            SessionPreviewStore.saveSessionSnapshot(context, device.id, frame)
         }
         attemptDriveGrant.requestRevocation()
         transferController?.close()
@@ -585,7 +609,26 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         trustGuard.invalidate()
         pendingTrust = null
         input.shutdown()
+        RdpConnector.disconnect()
+        context.stopService(Intent(context, RdpSessionForegroundService::class.java))
+        activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        val endedAt = System.currentTimeMillis()
+        uiScope.launch(Dispatchers.IO) {
+            val rx = (TrafficStats.getUidRxBytes(Process.myUid()).coerceAtLeast(0) - baselineRx).coerceAtLeast(0)
+            val tx = (TrafficStats.getUidTxBytes(Process.myUid()).coerceAtLeast(0) - baselineTx).coerceAtLeast(0)
+            DeviceDatabase.getDatabase(context).sessionHistoryDao().insert(SessionHistoryEntity(
+                deviceId = device.id, deviceName = device.name, host = "${device.host}:${device.port}",
+                startedAt = sessionStartedAt, endedAt = endedAt,
+                durationSeconds = ((endedAt - sessionStartedAt) / 1000).coerceAtLeast(0),
+                rxBytes = rx, txBytes = tx, disconnectReason = "USER_DISCONNECT"
+            ))
+        }
+        showDisconnectConfirmDialog = false
         onBack()
+    }
+
+    fun requestExit() {
+        if (!showDisconnectConfirmDialog) showDisconnectConfirmDialog = true
     }
     fun openFiles(direction: FileTransferDirection) {
         desktopView?.hideKeyboard()
@@ -656,12 +699,12 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
             if (!isInPictureInPicture && !compactLandscape) TopAppBar(
                 windowInsets = WindowInsets(0, 0, 0, 0),
                 title = { Column { Text(device.name, maxLines = 1); Text(if (isConnected) context.getString(R.string.connected) else UiMessages.text(context, status), style = MaterialTheme.typography.labelSmall, maxLines = 1) } },
-                navigationIcon = { IconButton(onClick = ::exitSession) { Icon(Icons.AutoMirrored.Filled.ArrowBack, context.getString(R.string.back)) } },
+                navigationIcon = { IconButton(onClick = ::requestExit) { Icon(Icons.AutoMirrored.Filled.ArrowBack, context.getString(R.string.back)) } },
                 actions = {
                     IconButton(onClick = { fullscreen = true }) { Icon(Icons.Default.Fullscreen, context.getString(R.string.fullscreen)) }
                     if (landscape) IconButton(onClick = { expandedLandscapeTools = false }) { Icon(Icons.Default.Fullscreen, context.getString(R.string.collapse_tools)) }
                     IconButton(onClick = { showSettings = true }) { Icon(Icons.Default.Settings, context.getString(R.string.display_settings)) }
-                    IconButton(onClick = ::exitSession) { Icon(Icons.Default.Stop, context.getString(R.string.disconnect)) }
+                    IconButton(onClick = ::requestExit) { Icon(Icons.Default.Stop, context.getString(R.string.disconnect)) }
                 }
             )
         },
@@ -705,7 +748,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                     // Telemetry text never changes this geometry.
                     Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = ::exitSession) { Icon(Icons.Default.Stop, context.getString(R.string.disconnect)) }
+                        IconButton(onClick = ::requestExit) { Icon(Icons.Default.Stop, context.getString(R.string.disconnect)) }
                         if (wideLandscapeToolbar) Column(Modifier.weight(1f)) {
                             Text(device.name, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                             Text(when {
@@ -773,6 +816,8 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 imeVisible = imeVisible,
                 pointerMode = pointerMode,
                 connected = isConnected,
+                rxBytes = liveRxBytes,
+                txBytes = liveTxBytes,
                 onKeyboard = { if (imeVisible) desktopView?.hideKeyboard() else desktopView?.showKeyboard() },
                 onPointerMode = { setPointerMode(!pointerMode) },
                 onChromeMode = { fullscreen = !fullscreen },
@@ -781,7 +826,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 onResetZoom = { desktopView?.resetZoom() },
                 onSendFiles = { openFiles(FileTransferDirection.SEND) },
                 onReceiveFiles = { openFiles(FileTransferDirection.RECEIVE) },
-                onExit = ::exitSession,
+                onExit = ::requestExit,
                 onSharedDrive = ::openSharedDrive,
                 onRotateScreen = rotateScreen,
                 onPictureInPicture = ::enterPictureInPicture
@@ -790,6 +835,19 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     )
     
     if (!isInPictureInPicture) {
+    if (showDisconnectConfirmDialog) {
+        SDeckDialog(
+            onDismissRequest = { showDisconnectConfirmDialog = false },
+            title = context.getString(R.string.disconnect_session_title),
+            confirmText = context.getString(R.string.disconnect),
+            dismissText = context.getString(R.string.stay_connected),
+            onConfirm = ::exitSession,
+            onDismiss = { showDisconnectConfirmDialog = false },
+            confirmVariant = SDeckButtonVariant.Danger
+        ) {
+            Text(context.getString(R.string.disconnect_session_body, device.name), style = SDeckType.body.copy(color = SDeckTheme.colors.textPrimary))
+        }
+    }
     if (showPipPermissionDialog) {
         SDeckDialog(
             onDismissRequest = { showPipPermissionDialog = false },

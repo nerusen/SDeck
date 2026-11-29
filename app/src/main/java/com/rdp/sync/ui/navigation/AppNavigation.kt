@@ -55,6 +55,8 @@ fun AppNavigation(initialIntent: Intent? = null, navigationIntents: Flow<Intent>
 
     fun handleNavigationIntent(intent: Intent) {
         when {
+            intent.getBooleanExtra(MainActivity.EXTRA_OPEN_CREDENTIALS, false) -> navigateFromHome("settings_credentials")
+            intent.getBooleanExtra(MainActivity.EXTRA_OPEN_ADD_CONNECTION, false) -> navigateFromHome("device_edit")
             intent.hasExtra(MainActivity.EXTRA_AUTO_CONNECT_DEVICE_ID) -> {
                 val deviceId = intent.getLongExtra(MainActivity.EXTRA_AUTO_CONNECT_DEVICE_ID, -1L)
                 if (deviceId > 0) navigateFromHome("rdp_connection/$deviceId")
@@ -123,6 +125,10 @@ fun AppNavigation(initialIntent: Intent? = null, navigationIntents: Flow<Intent>
                         height = device.height,
                         desktopScaleFactor = device.desktopScaleFactor,
                         resolutionMode = device.resolutionMode,
+                        launchMode = device.launchMode,
+                        remoteAppProgram = device.remoteAppProgram,
+                        remoteAppArgs = device.remoteAppArgs,
+                        remoteAppWorkDir = device.remoteAppWorkDir,
                         onSaved = { navController.popBackStack() }
                     )
                 },

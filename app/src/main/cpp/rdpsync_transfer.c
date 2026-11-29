@@ -54,8 +54,20 @@ struct RdpTransfer {
     uint8_t text_utf16[RDPSYNC_TEXT_OFFER_MAX_UTF16];
 };
 static JavaVM* g_clipboard_vm;
+static jclass g_rdpConnectorClass;
+static jmethodID g_onRemoteClipboardMethodId;
 static atomic_int g_cliprdr_ready = 0;
 void rdpsync_transfer_set_java_vm(JavaVM* vm) { g_clipboard_vm = vm; }
+void rdpsync_transfer_set_clipboard_callback(JNIEnv* env, jobject connector) {
+    if (!env || !connector) return;
+    jclass localClass = (*env)->GetObjectClass(env, connector);
+    if (!localClass) return;
+    if (!g_rdpConnectorClass) g_rdpConnectorClass = (jclass)(*env)->NewGlobalRef(env, localClass);
+    (*env)->DeleteLocalRef(env, localClass);
+    if (g_rdpConnectorClass && !g_onRemoteClipboardMethodId)
+        g_onRemoteClipboardMethodId = (*env)->GetStaticMethodID(env, g_rdpConnectorClass,
+            "onRemoteClipboardText", "(Ljava/lang/String;)V");
+}
 static atomic_uint_fast64_t next_token = 1;
 static atomic_uint_fast64_t next_wire_id = 1;
 static uint64_t token_new(void) { uint64_t n=atomic_fetch_add(&next_token,1); return n && n <= INT64_MAX ? n : 0; }
@@ -293,6 +305,9 @@ static UINT ready_callback(CliprdrClientContext* c,const CLIPRDR_MONITOR_READY* 
         CB_USE_LONG_FORMAT_NAMES|CB_STREAM_FILECLIP_ENABLED|CB_FILECLIP_NO_FILE_PATHS|CB_CAN_LOCK_CLIPDATA};
     CLIPRDR_CAPABILITIES caps={.cCapabilitiesSets=1,.capabilitySets=(void*)&general};
     UINT rc=control_admit(t,24);if(rc)return rc;rc=c->ClientCapabilities(c,&caps);if(rc)return rc;
+    CLIPRDR_FORMAT fmts[1] = {{13U, NULL}};
+    CLIPRDR_FORMAT_LIST initialFormats = {.numFormats=1, .formats=fmts};
+    rc=c->ClientFormatList(c,&initialFormats);if(rc)return rc;
     pthread_mutex_lock(&t->mutex);
     t->ready=1;
     atomic_store(&g_cliprdr_ready,1);
@@ -390,9 +405,8 @@ static UINT format_data_callback(CliprdrClientContext* c,const CLIPRDR_FORMAT_DA
         }
     }
     if(env) {
-        jclass cls=(*env)->FindClass(env,"com/rdp/sync/network/RdpConnector");
-        if(cls) {
-            jmethodID callback=(*env)->GetStaticMethodID(env,cls,"onRemoteClipboardText","(Ljava/lang/String;)V");
+        if(g_rdpConnectorClass) {
+            jmethodID callback=g_onRemoteClipboardMethodId;
             if(callback) {
                 jstring text=NULL;
                 if(remote_format==13U) {

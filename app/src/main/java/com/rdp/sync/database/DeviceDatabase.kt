@@ -12,12 +12,15 @@ import com.rdp.sync.data.SavedGateway
 import com.rdp.sync.data.SavedGatewayDao
 import com.rdp.sync.data.SavedCredential
 import com.rdp.sync.data.SavedCredentialDao
+import com.rdp.sync.data.SessionHistoryEntity
+import com.rdp.sync.data.SessionHistoryDao
 
-@Database(entities = [Device::class, SavedGateway::class, SavedCredential::class], version = 9, exportSchema = false)
+@Database(entities = [Device::class, SavedGateway::class, SavedCredential::class, SessionHistoryEntity::class], version = 10, exportSchema = false)
 abstract class DeviceDatabase : RoomDatabase() {
     abstract fun deviceDao(): DeviceDao
     abstract fun savedGatewayDao(): SavedGatewayDao
     abstract fun savedCredentialDao(): SavedCredentialDao
+    abstract fun sessionHistoryDao(): SessionHistoryDao
 
     companion object {
         @Volatile
@@ -103,6 +106,29 @@ abstract class DeviceDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE devices ADD COLUMN launchMode TEXT NOT NULL DEFAULT 'DESKTOP'")
+                db.execSQL("ALTER TABLE devices ADD COLUMN remoteAppProgram TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE devices ADD COLUMN remoteAppArgs TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE devices ADD COLUMN remoteAppWorkDir TEXT NOT NULL DEFAULT ''")
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS session_history (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        deviceId INTEGER NOT NULL,
+                        deviceName TEXT NOT NULL,
+                        host TEXT NOT NULL,
+                        startedAt INTEGER NOT NULL,
+                        endedAt INTEGER NOT NULL,
+                        durationSeconds INTEGER NOT NULL,
+                        rxBytes INTEGER NOT NULL,
+                        txBytes INTEGER NOT NULL,
+                        disconnectReason TEXT NOT NULL DEFAULT 'USER_DISCONNECT'
+                    )
+                """.trimIndent())
+            }
+        }
+
         fun getDatabase(context: Context): DeviceDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -111,7 +137,8 @@ abstract class DeviceDatabase : RoomDatabase() {
                     "device_database"
                 ).addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
-                    MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9
+                    MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9,
+                    MIGRATION_9_10
                 )
                     .build()
                 INSTANCE = instance

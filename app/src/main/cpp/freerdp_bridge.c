@@ -141,6 +141,7 @@ struct RdpSession {
     pcRdpgfxEvictCacheEntry gfx_evict;
     pcRdpgfxOnOpen gfx_open;
     char expected_fingerprint[65], endpoint_host[256], endpoint_name[256];
+    char launch_mode[32], remote_app_program[1024], remote_app_args[2048], remote_app_workdir[1024];
     int endpoint_port, expected_pin_state, certificate_verified, certificate_challenge, certificate_superseded;
     int same_endpoint_redirect_allowed, redirect_count;
     RdpCertificateInfo certificate;
@@ -758,6 +759,16 @@ static BOOL pre_connect(freerdp* instance) {
     rdpSettings* settings = instance->context->settings;
     if (s) {
         s_diag(s, "connection=pre-connect");
+        if (strcmp(s->launch_mode, "ALTERNATE_SHELL") == 0 && s->remote_app_program[0]) {
+            (void)freerdp_settings_set_string(settings, FreeRDP_AlternateShell, s->remote_app_program);
+            if (s->remote_app_workdir[0]) (void)freerdp_settings_set_string(settings, FreeRDP_ShellWorkingDirectory, s->remote_app_workdir);
+        } else if (strcmp(s->launch_mode, "REMOTE_APP") == 0 && s->remote_app_program[0]) {
+            (void)freerdp_settings_set_bool(settings, FreeRDP_RemoteApplicationMode, TRUE);
+            (void)freerdp_settings_set_string(settings, FreeRDP_RemoteApplicationProgram, s->remote_app_program);
+            if (s->remote_app_args[0]) (void)freerdp_settings_set_string(settings, FreeRDP_RemoteApplicationCmdLine, s->remote_app_args);
+            (void)freerdp_settings_set_bool(settings, FreeRDP_RemoteApplicationExpandCmdLine, TRUE);
+            (void)freerdp_settings_set_bool(settings, FreeRDP_RemoteApplicationExpandWorkingDir, TRUE);
+        }
         if (!freerdp_settings_set_uint32(settings, FreeRDP_ColorPointerCacheSize, 128) ||
             !freerdp_settings_set_uint32(settings, FreeRDP_PointerCacheSize, 128) ||
             !freerdp_settings_set_uint32(settings, FreeRDP_LargePointerFlag,

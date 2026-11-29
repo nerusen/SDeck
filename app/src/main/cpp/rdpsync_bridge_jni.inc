@@ -241,7 +241,8 @@ static jint rdpsync_native_connect(
     JNIEnv* env, jobject obj, jstring jhost, jint port, jstring juser, jstring jpassword,
     jstring jdomain, jstring jserver_name, jint width, jint height, jboolean touch, jboolean compatibility,
     jstring jexpected_fingerprint, jboolean transfer_enabled, jint shared_space_mode,
-    jint scaling_percent) {
+    jint scaling_percent, jstring jlaunch_mode, jstring jremote_app_program,
+    jstring jremote_app_args, jstring jremote_app_workdir) {
     /* Even a rejected new request invalidates an earlier UI trust challenge. */
     pthread_mutex_lock(&g_lock);
     if (g_session) {
@@ -268,6 +269,10 @@ static jint rdpsync_native_connect(
     const char* domain = (*env)->GetStringUTFChars(env, jdomain, NULL);
     const char* server_name = jserver_name ? (*env)->GetStringUTFChars(env, jserver_name, NULL) : NULL;
     const char* expected_pin = jexpected_fingerprint ? (*env)->GetStringUTFChars(env, jexpected_fingerprint, NULL) : NULL;
+    const char* launch_mode = jlaunch_mode ? (*env)->GetStringUTFChars(env, jlaunch_mode, NULL) : NULL;
+    const char* remote_app_program = jremote_app_program ? (*env)->GetStringUTFChars(env, jremote_app_program, NULL) : NULL;
+    const char* remote_app_args = jremote_app_args ? (*env)->GetStringUTFChars(env, jremote_app_args, NULL) : NULL;
+    const char* remote_app_workdir = jremote_app_workdir ? (*env)->GetStringUTFChars(env, jremote_app_workdir, NULL) : NULL;
     int result = 0;
     if (!host || !user || !password || !domain || (jserver_name && !server_name) ||
         (jexpected_fingerprint && !expected_pin)) goto release;
@@ -301,6 +306,7 @@ static jint rdpsync_native_connect(
         session_destroy(session);
         goto failure;
     }
+    rdpsync_transfer_set_clipboard_callback(env, obj);
     session->cursor_shape_updated = (*env)->GetMethodID(env, callback_class,
         "onCursorShapeUpdated", "([BIIII)V");
     session->cursor_hidden = (*env)->GetMethodID(env, callback_class, "onCursorHidden", "()V");
@@ -314,6 +320,10 @@ static jint rdpsync_native_connect(
         session_destroy(session);
         goto failure;
     }
+    snprintf(session->launch_mode, sizeof(session->launch_mode), "%s", launch_mode ? launch_mode : "DESKTOP");
+    snprintf(session->remote_app_program, sizeof(session->remote_app_program), "%s", remote_app_program ? remote_app_program : "");
+    snprintf(session->remote_app_args, sizeof(session->remote_app_args), "%s", remote_app_args ? remote_app_args : "");
+    snprintf(session->remote_app_workdir, sizeof(session->remote_app_workdir), "%s", remote_app_workdir ? remote_app_workdir : "");
     snprintf(session->endpoint_host, sizeof(session->endpoint_host), "%s", host);
     snprintf(session->endpoint_name, sizeof(session->endpoint_name), "%s", server_name && *server_name ? server_name : host);
     session->endpoint_port = port;
@@ -396,6 +406,10 @@ release:
     if (domain) (*env)->ReleaseStringUTFChars(env, jdomain, domain);
     if (server_name) (*env)->ReleaseStringUTFChars(env, jserver_name, server_name);
     if (expected_pin) (*env)->ReleaseStringUTFChars(env, jexpected_fingerprint, expected_pin);
+    if (launch_mode) (*env)->ReleaseStringUTFChars(env, jlaunch_mode, launch_mode);
+    if (remote_app_program) (*env)->ReleaseStringUTFChars(env, jremote_app_program, remote_app_program);
+    if (remote_app_args) (*env)->ReleaseStringUTFChars(env, jremote_app_args, remote_app_args);
+    if (remote_app_workdir) (*env)->ReleaseStringUTFChars(env, jremote_app_workdir, remote_app_workdir);
     return result;
 }
 JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect7(
@@ -403,7 +417,8 @@ JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect7(
     jstring domain, jstring server_name, jint width, jint height, jboolean touch,
     jboolean compatibility, jstring fingerprint, jboolean transfer, jint shared_space_mode) {
     return rdpsync_native_connect(env, obj, host, port, user, password, domain, server_name,
-        width, height, touch, compatibility, fingerprint, transfer, shared_space_mode, 100);
+        width, height, touch, compatibility, fingerprint, transfer, shared_space_mode, 100,
+        NULL, NULL, NULL, NULL);
 }
 JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect8(
     JNIEnv* e, jobject o, jstring h, jint p, jstring u, jstring pw, jstring d, jstring n,
@@ -415,7 +430,7 @@ JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect8(
     atomic_store(&g_next_clipboard_sync, clipboardSync ? 1 : 0);
     atomic_store(&g_next_remote_audio, remoteAudio ? 1 : 0);
     return rdpsync_native_connect(e, o, h, p, u, pw, d, n, w, hh, t, compat, pin,
-        transfer, shared_space_mode, 100);
+        transfer, shared_space_mode, 100, NULL, NULL, NULL, NULL);
 }
 JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect9(
     JNIEnv* e, jobject o, jstring h, jint p, jstring u, jstring pw, jstring d, jstring n,
@@ -426,7 +441,20 @@ JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect9(
     atomic_store(&g_next_clipboard_sync, clipboardSync ? 1 : 0);
     atomic_store(&g_next_remote_audio, remoteAudio ? 1 : 0);
     return rdpsync_native_connect(e, o, h, p, u, pw, d, n, w, hh, t, compat, pin,
-        transfer, shared_space_mode, scaling_percent);
+        transfer, shared_space_mode, scaling_percent, NULL, NULL, NULL, NULL);
+}
+JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect10(
+    JNIEnv* e, jobject o, jstring h, jint p, jstring u, jstring pw, jstring d, jstring n,
+    jint w, jint hh, jboolean t, jboolean compat, jstring pin, jboolean transfer,
+    jint shared_space_mode, jboolean hardwareDecode, jboolean clipboardSync,
+    jboolean remoteAudio, jboolean adminMode, jint scaling_percent,
+    jstring launchMode, jstring remoteAppProgram, jstring remoteAppArgs, jstring remoteAppWorkDir) {
+    (void)hardwareDecode; (void)adminMode;
+    atomic_store(&g_next_clipboard_sync, clipboardSync ? 1 : 0);
+    atomic_store(&g_next_remote_audio, remoteAudio ? 1 : 0);
+    return rdpsync_native_connect(e, o, h, p, u, pw, d, n, w, hh, t, compat, pin,
+        transfer, shared_space_mode, scaling_percent, launchMode, remoteAppProgram,
+        remoteAppArgs, remoteAppWorkDir);
 }
 JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect6(JNIEnv* e,jobject o,jstring h,jint p,jstring u,jstring pw,jstring d,jstring n,jint w,jint hh,jboolean t,jboolean compat,jstring pin,jboolean transfer) {
     return Java_com_rdp_sync_network_RdpConnector_nativeConnect7(e,o,h,p,u,pw,d,n,w,hh,t,compat,pin,transfer,0);
