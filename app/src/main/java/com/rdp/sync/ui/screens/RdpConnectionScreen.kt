@@ -225,7 +225,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     val uiScope = rememberCoroutineScope()
     DisposableEffect(activity) {
         val componentActivity = activity as? ComponentActivity
-        val listener = Consumer<androidx.activity.PictureInPictureModeChangedInfo> { info ->
+        val listener = Consumer<androidx.core.app.PictureInPictureModeChangedInfo> { info ->
             isInPictureInPicture = info.isInPictureInPictureMode
         }
         componentActivity?.addOnPictureInPictureModeChangedListener(listener)
@@ -799,7 +799,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 showPipPermissionDialog = false
                 context.startActivity(
                     Intent(
-                        Settings.ACTION_PICTURE_IN_PICTURE_SETTINGS,
+                        "android.settings.PICTURE_IN_PICTURE_SETTINGS",
                         Uri.parse("package:${context.packageName}")
                     )
                 )
