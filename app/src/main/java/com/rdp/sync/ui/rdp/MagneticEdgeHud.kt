@@ -692,7 +692,6 @@ private fun HudActionRow(icon: ImageVector, label: String, enabled: Boolean, onC
     }
 }
 
-@Composable
 private fun formatHudBytes(bytes: Long): String {
     if (bytes < 1024) return "$bytes B"
     val kb = bytes / 1024.0
@@ -701,6 +700,7 @@ private fun formatHudBytes(bytes: Long): String {
     return if (mb < 1024) "%.1f MB".format(mb) else "%.1f GB".format(mb / 1024.0)
 }
 
+@Composable
 private fun HudMiniActionButton(label: String, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val colors = SDeckTheme.colors
     Surface(

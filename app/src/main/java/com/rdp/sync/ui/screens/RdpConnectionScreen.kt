@@ -101,7 +101,6 @@ import com.rdp.sync.network.RdpInputDispatcher
 import com.rdp.sync.ui.rdp.RdpDesktopView
 import com.rdp.sync.ui.rdp.rememberSessionOrientation
 import com.rdp.sync.ui.rdp.SessionSystemBars
-import com.rdp.sync.service.RdpSessionForegroundService
 import android.content.pm.ActivityInfo
 import android.app.Activity
 import android.content.ContextWrapper
