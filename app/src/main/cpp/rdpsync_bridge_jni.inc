@@ -137,6 +137,8 @@ JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect6(JNI
 JNIEXPORT jboolean JNICALL Java_com_rdp_sync_network_RdpConnector_nativeInitialize(
     JNIEnv* env, jobject obj, jstring jhome, jstring jcache) {
     (void)obj;
+    JavaVM* vm=NULL;
+    if((*env)->GetJavaVM(env,&vm)==JNI_OK)rdpsync_transfer_set_java_vm(vm);
     if (!jhome || !jcache) return JNI_FALSE;
     const char* home = (*env)->GetStringUTFChars(env, jhome, NULL);
     if (!home) return JNI_FALSE;
@@ -281,6 +283,7 @@ JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect7(
     pthread_mutex_init(&session->mutex, NULL);
     pthread_mutex_init(&session->channel_mutex, NULL);
     atomic_init(&session->connected, 0); atomic_init(&session->terminating, 0);
+    atomic_init(&session->surface_available, 1);
     session->rtt_ms = -1; session->bandwidth_kbps = -1;
     session->disp_state = compatibility ? -1 : 0;
     snprintf(session->endpoint_host, sizeof(session->endpoint_host), "%s", host);
@@ -684,6 +687,21 @@ JNIEXPORT void JNICALL Java_com_rdp_sync_network_RdpConnector_nativeEnableNextHa
     (void)e; (void)o;
     atomic_store(&g_next_hw_h264, enabled ? 1 : 0);
 }
+JNIEXPORT void JNICALL Java_com_rdp_sync_network_RdpConnector_nativeSetSurfaceAvailable(JNIEnv* e, jobject o, jboolean available) {
+    (void)e; (void)o;
+    pthread_mutex_lock(&g_lock);
+    RdpSession* s=g_session;
+    if(s) {
+        atomic_store(&s->surface_available, available ? 1 : 0);
+        if(available && s->instance && s->instance->context) {
+            freerdp_client_send_suppress_output(s->instance->context, FALSE);
+            pthread_mutex_lock(&s->mutex);
+            s->dirty=(RdpDirtyRect){0,0,s->fb_width,s->fb_height};
+            pthread_mutex_unlock(&s->mutex);
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+}
 
 JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeGetPeerOsMajor(JNIEnv* e, jobject o) {
     (void)e; (void)o;
@@ -1031,7 +1049,27 @@ JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeSendUbuntuTe
 }
 
 JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeSendClipboardText(JNIEnv* e, jobject o, jstring text) {
-    return Java_com_rdp_sync_network_RdpConnector_nativeSendUbuntuText(e, o, text, RDPSYNC_LINUX_TEXT_GUI_PASTE);
+    (void)o;
+    if(!text)return -3;
+    const char* raw=(*e)->GetStringUTFChars(e,text,NULL);
+    if(!raw)return -3;
+    const size_t len=strlen(raw);
+    RdpTransfer* transfer=NULL;
+    HANDLE wake=NULL;
+    pthread_mutex_lock(&g_lock);
+    RdpSession* s=g_session;
+    if(s&&atomic_load(&s->connected)&&!atomic_load(&s->terminating)){transfer=s->transfer;wake=s->wake_event;}
+    pthread_mutex_unlock(&g_lock);
+    uint64_t seq=0;
+    if(transfer&&len>0) {
+        seq=rdpsync_transfer_offer_text(transfer,(const uint8_t*)raw,len);
+        if(seq&&wake)SetEvent(wake);
+    }
+    (*e)->ReleaseStringUTFChars(e,text,raw);
+    if(len==0)return 0;
+    if(!transfer)return -1;
+    if(!seq)return -2;
+    return rdpsync_transfer_wait_text_ack(transfer,seq,1500)==0?0:-2;
 }
 
 #include "rdpsync_transfer_jni.inc"

@@ -94,7 +94,7 @@ typedef struct { InputKind kind; int x, y, code, action; } InputCommand;
 struct RdpSession {
     pthread_mutex_t mutex;
     pthread_mutex_t channel_mutex;
-    atomic_int connected, terminating;
+    atomic_int connected, terminating, surface_available;
     char status[1024], last_error[4096], diag[4096];
     int fb_width, fb_height;
     size_t fb_size;
@@ -228,6 +228,7 @@ static BOOL end_paint(rdpContext* ctx) {
     RdpSession* s = s_from_ctx(ctx);
     rdpGdi* gdi = ctx ? ctx->gdi : NULL;
     if (!s || !gdi || !gdi->primary_buffer) return TRUE;
+    if (!atomic_load(&s->surface_available)) return TRUE;
     const int width = gdi->width, height = gdi->height;
     if (!rdpsync_valid_frame_size(width, height)) {
         s_error(s, "服务器桌面超出安全尺寸限制");
@@ -866,9 +867,11 @@ static void configure_performance_profile(RdpSession* session, rdpSettings* sett
     if (!settings) return;
     /* Keep TCP alive across aggressive IPv4 home/CGNAT firewalls & mobile carriers. */
     (void)freerdp_settings_set_bool(settings, FreeRDP_TcpKeepAlive, TRUE);
-    (void)freerdp_settings_set_uint32(settings, FreeRDP_TcpKeepAliveDelay, 15);
+    (void)freerdp_settings_set_uint32(settings, FreeRDP_TcpKeepAliveDelay, 10);
     (void)freerdp_settings_set_uint32(settings, FreeRDP_TcpKeepAliveInterval, 5);
-    (void)freerdp_settings_set_uint32(settings, FreeRDP_TcpKeepAliveRetries, 3);
+    (void)freerdp_settings_set_uint32(settings, FreeRDP_TcpKeepAliveRetries, 5);
+    (void)freerdp_settings_set_bool(settings, FreeRDP_AutoReconnectionEnabled, TRUE);
+    (void)freerdp_settings_set_uint32(settings, FreeRDP_AutoReconnectMaxRetries, 5);
     const int want_hw = atomic_exchange(&g_next_hw_h264, 0);
     if (compatibility) {
         if (session) session->hw_h264_active = 0;

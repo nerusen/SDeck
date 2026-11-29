@@ -2,6 +2,7 @@
 #define RDPSYNC_TRANSFER_H
 #include <stddef.h>
 #include <stdint.h>
+#include <jni.h>
 #include <freerdp/client/cliprdr.h>
 #define RDPSYNC_TRANSFER_FILES 64
 #define RDPSYNC_TRANSFER_NAME 240
@@ -56,6 +57,7 @@ int rdpsync_transfer_request_chunk(RdpTransfer* transfer, uint64_t token, size_t
 int rdpsync_transfer_take_chunk(RdpTransfer* transfer, uint64_t token, uint8_t* out, size_t capacity);
 int rdpsync_transfer_finish(RdpTransfer* transfer, uint64_t token);
 void rdpsync_transfer_set_text_only(RdpTransfer* transfer, int text_only);
+void rdpsync_transfer_set_java_vm(JavaVM* vm);
 uint64_t rdpsync_transfer_offer_text(RdpTransfer* transfer, const uint8_t* utf8, size_t utf8_len);
 int rdpsync_transfer_wait_text_ack(RdpTransfer* transfer, uint64_t seq, int timeout_ms);
 int rdpsync_transfer_wait_text_served(RdpTransfer* transfer, uint64_t seq, int timeout_ms);

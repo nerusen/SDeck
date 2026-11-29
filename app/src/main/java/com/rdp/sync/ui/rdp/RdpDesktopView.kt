@@ -186,12 +186,14 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher, pr
         super.onAttachedToWindow()
         panelMaxFps = (display?.refreshRate?.roundToInt() ?: 60).coerceIn(60, 144)
         running = true
+        RdpConnector.setSurfaceAvailable(true)
         Choreographer.getInstance().postFrameCallback(this)
     }
 
     override fun onDetachedFromWindow() {
         running = false
         Choreographer.getInstance().removeFrameCallback(this)
+        RdpConnector.setSurfaceAvailable(false)
         cancelGesture()
         super.onDetachedFromWindow()
     }

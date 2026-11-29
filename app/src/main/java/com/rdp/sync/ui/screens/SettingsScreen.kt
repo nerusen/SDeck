@@ -26,6 +26,17 @@ import com.rdp.sync.ui.designsystem.theme.SDeckTheme
 import com.rdp.sync.ui.designsystem.tokens.SDeckShape
 import com.rdp.sync.ui.designsystem.tokens.SDeckSpace
 import com.rdp.sync.ui.designsystem.tokens.SDeckType
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import com.rdp.sync.ui.designsystem.components.SDeckButton
+import com.rdp.sync.ui.designsystem.components.SDeckButtonVariant
 
 @Composable
 fun SettingsScreen(
@@ -38,6 +49,11 @@ fun SettingsScreen(
     onNavigateToAbout: () -> Unit
 ) {
     val c = SDeckTheme.colors
+    val context = LocalContext.current
+    val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+    val batteryExemptionRequired = remember(context) {
+        mutableStateOf(!powerManager.isIgnoringBatteryOptimizations(context.packageName))
+    }
     
     Box(
         Modifier
@@ -81,6 +97,37 @@ fun SettingsScreen(
                     ),
                 verticalArrangement = Arrangement.spacedBy(SDeckSpace.s12)
             ) {
+                if (batteryExemptionRequired.value) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(SDeckShape.card)
+                            .background(c.surface)
+                            .border(SDeckShape.hairline, c.border, SDeckShape.card)
+                            .padding(SDeckSpace.s16),
+                        verticalArrangement = Arrangement.spacedBy(SDeckSpace.s8)
+                    ) {
+                        Text(
+                            "保持后台会话",
+                            style = SDeckType.body.copy(color = c.textPrimary)
+                        )
+                        Text(
+                            "允许 SDeck 在后台运行远程桌面，避免 HyperOS/Android 系统冻结网络连接。",
+                            style = SDeckType.secondary.copy(color = c.textSecondary)
+                        )
+                        SDeckButton(
+                            text = "允许后台运行",
+                            variant = SDeckButtonVariant.Default,
+                            onClick = {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                        data = Uri.parse("package:${context.packageName}")
+                                    }
+                                )
+                            }
+                        )
+                    }
+                }
                 SettingsCategoryCard(
                     title = stringResource(R.string.settings_general),
                     subtitle = stringResource(R.string.settings_general_desc),

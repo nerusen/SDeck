@@ -24,3 +24,6 @@
 
 # Native JNI methods
 -keepclasseswithmembernames class * { native <methods>; }
+-keepclassmembers class com.rdp.sync.network.RdpConnector {
+    public static void onRemoteClipboardText(java.lang.String);
+}

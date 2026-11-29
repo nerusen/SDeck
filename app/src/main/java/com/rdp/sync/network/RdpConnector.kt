@@ -6,6 +6,10 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import android.util.Log
 import android.os.SystemClock
+import android.content.ClipboardManager
+import android.content.ClipData
+import android.os.Handler
+import android.os.Looper
 import com.rdp.sync.display.*
 import com.rdp.sync.sharedspace.SharedSpaceListingResult
 import com.rdp.sync.sharedspace.SharedSpaceReadResult
@@ -82,6 +86,7 @@ object RdpConnector {
     external fun nativeSendKeyEvent(keyCode: Int, down: Int): Int
     external fun nativeSendUnicodeChar(code: Int): Int
     external fun nativeSendClipboardText(text: String): Int
+    external fun nativeSetSurfaceAvailable(available: Boolean)
     external fun nativeGetRemoteClipboardText(): String?
     external fun nativeSendUbuntuText(text: String, mode: Int): Int
     external fun nativeGetPeerOsMajor(): Int
@@ -98,6 +103,13 @@ object RdpConnector {
     @Volatile private var lastKotlinError: String = ""
     @Volatile private var nativeInitialized = false
     @Volatile private var appContext: Context? = null
+    @Volatile var clipboardSyncEnabled = false
+        private set
+    private val clipboardLock = Any()
+    @Volatile private var bufferedAndroidClipboard = ""
+    @Volatile private var lastLocalClipboardHash = 0
+    @Volatile private var lastRemoteClipboardHash = 0
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     /** FreeRDP/WinPR requires a writable HOME even on Android before context creation. */
     @Synchronized fun initialize(context: Context): Boolean {
@@ -218,6 +230,7 @@ object RdpConnector {
                 lastSampleFrames = 0; lastSampleCopyNanos = 0; lastSampleDrawNanos = 0
             }
             compatMode = compatibilityMode
+            clipboardSyncEnabled = clipboardSync
             rdpeiConnected = false
             rdpeiDisabled = !enableTouchInput
             touchFailedCode = 0
@@ -260,6 +273,7 @@ object RdpConnector {
 
     fun disconnect(): Int {
         rdpeiConnected = false
+        clipboardSyncEnabled = false
         return safeNative("disconnect", -1) { nativeDisconnect() }
     }
 
@@ -399,7 +413,47 @@ object RdpConnector {
         return if (down == 0 && up == 0) 0 else -1
     }
 
-    fun sendClipboardText(text: String): Int = safeNative("sendClipboardText", -1) { nativeSendClipboardText(text) }
+    private fun clipboardHash(text: String): Int = text.fold(0) { hash, ch -> (hash * 31) + ch.code }
+
+    fun bufferAndroidClipboardText(text: String): Int {
+        val trimmed = text
+        synchronized(clipboardLock) {
+            bufferedAndroidClipboard = trimmed
+            val hash = clipboardHash(trimmed)
+            if (hash == lastLocalClipboardHash || hash == lastRemoteClipboardHash) return@synchronized 0
+            lastLocalClipboardHash = hash
+        }
+        return if (clipboardSyncEnabled) safeNative("sendClipboardText", -1) { nativeSendClipboardText(trimmed) } else 0
+    }
+
+    fun readAndSendAndroidClipboard(context: Context): Int {
+        if (!clipboardSyncEnabled || !isConnected()) return 0
+        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return 0
+        val text = manager.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString() ?: return 0
+        return bufferAndroidClipboardText(text)
+    }
+
+    fun setSurfaceAvailable(available: Boolean) {
+        safeNative("setSurfaceAvailable", -1) { nativeSetSurfaceAvailable(available); 0 }
+    }
+
+    fun sendClipboardText(text: String): Int = bufferAndroidClipboardText(text)
+
+    @JvmStatic
+    fun onRemoteClipboardText(text: String) {
+        val hash = clipboardHash(text)
+        synchronized(clipboardLock) {
+            if (hash == lastRemoteClipboardHash) return
+            lastRemoteClipboardHash = hash
+            lastLocalClipboardHash = hash
+            bufferedAndroidClipboard = text
+        }
+        val context = appContext ?: return
+        mainHandler.post {
+            val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return@post
+            manager.setPrimaryClip(ClipData.newPlainText("SDeck remote clipboard", text))
+        }
+    }
 
     /**
      * Used by the explicit "Send text" dialog: injects arbitrary Chinese, English, or mixed text

@@ -13,6 +13,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.net.wifi.WifiManager
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import com.rdp.sync.MainActivity
 import com.rdp.sync.R
 
@@ -24,13 +25,17 @@ class RdpSessionForegroundService : Service() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
-        
+    }
+
+    private fun acquireSessionLocks() {
+        if (wakeLock?.isHeld != true) {
         val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = powerManager.newWakeLock(
             PowerManager.PARTIAL_WAKE_LOCK,
             "SDeck::RdpSessionWakeLock"
         ).apply { acquire() }
-        
+        }
+        if (wifiLock?.isHeld != true) {
         val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         wifiLock = wifiManager.createWifiLock(
             WifiManager.WIFI_MODE_FULL_HIGH_PERF,
@@ -39,29 +44,35 @@ class RdpSessionForegroundService : Service() {
             setReferenceCounted(false)
             acquire() 
         }
+        }
+    }
+
+    private fun releaseSessionLocks() {
+        if (wakeLock?.isHeld == true) wakeLock?.release()
+        wakeLock = null
+        if (wifiLock?.isHeld == true) wifiLock?.release()
+        wifiLock = null
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        deviceName = intent?.getStringExtra(EXTRA_DEVICE_NAME) ?: "Remote Desktop"
-        
-        val notification = createNotification(deviceName)
-        
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or 
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            )
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        if (intent?.action == ACTION_DISCONNECT) {
+            com.rdp.sync.network.RdpConnector.disconnect()
+            releaseSessionLocks()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
         }
+        deviceName = intent?.getStringExtra(EXTRA_DEVICE_NAME) ?: "Remote Desktop"
+        acquireSessionLocks()
+        val notification = createNotification(deviceName)
+        val serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        } else {
+            0
+        }
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, serviceType)
         
         return START_STICKY
     }
@@ -116,8 +127,7 @@ class RdpSessionForegroundService : Service() {
     }
 
     override fun onDestroy() {
-        wakeLock?.release()
-        wifiLock?.release()
+        releaseSessionLocks()
         super.onDestroy()
     }
 
@@ -127,6 +137,7 @@ class RdpSessionForegroundService : Service() {
         private const val CHANNEL_ID = "rdp_session_channel"
         private const val NOTIFICATION_ID = 1001
         private const val ACTION_DISCONNECT = "com.rdp.sync.ACTION_DISCONNECT"
+        private const val ACTION_STOP = "com.rdp.sync.ACTION_STOP"
         const val EXTRA_DEVICE_NAME = "device_name"
         
         fun start(context: Context, deviceName: String) {
@@ -141,7 +152,10 @@ class RdpSessionForegroundService : Service() {
         }
         
         fun stop(context: Context) {
-            context.stopService(Intent(context, RdpSessionForegroundService::class.java))
+            val intent = Intent(context, RdpSessionForegroundService::class.java).apply {
+                action = ACTION_STOP
+            }
+            context.stopService(intent)
         }
     }
 }

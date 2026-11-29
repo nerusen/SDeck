@@ -98,6 +98,9 @@ import android.content.ContextWrapper
 import android.provider.Settings
 import android.os.Environment
 import android.Manifest
+import android.content.ClipboardManager
+import android.view.ViewTreeObserver
+import androidx.compose.ui.platform.LocalView
 import com.rdp.sync.ui.rdp.SessionUiDefaults
 import com.rdp.sync.ui.rdp.HudDockState
 import com.rdp.sync.ui.rdp.MagneticEdgeHud
@@ -223,6 +226,26 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     var transferController by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf<TransferController?>(null) }
     var transferSetupError by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf("") }
     val clipboard = LocalClipboardManager.current
+    val localView = LocalView.current
+    DisposableEffect(localView, isConnected, device.clipboardSync) {
+        if (!isConnected || !device.clipboardSync) onDispose {}
+        else {
+            val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            val primaryChanged = ClipboardManager.OnPrimaryClipChangedListener {
+                RdpConnector.readAndSendAndroidClipboard(context)
+            }
+            val windowFocusChanged = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
+                if (hasFocus) RdpConnector.readAndSendAndroidClipboard(context)
+            }
+            manager?.addPrimaryClipChangedListener(primaryChanged)
+            localView.viewTreeObserver.addOnWindowFocusChangeListener(windowFocusChanged)
+            if (localView.hasWindowFocus()) RdpConnector.readAndSendAndroidClipboard(context)
+            onDispose {
+                manager?.removePrimaryClipChangedListener(primaryChanged)
+                localView.viewTreeObserver.removeOnWindowFocusChangeListener(windowFocusChanged)
+            }
+        }
+    }
     val density = LocalDensity.current
     val imeVisible = WindowInsets.ime.getBottom(density) > 0
     val latestSettings by rememberUpdatedState(settings)
@@ -351,16 +374,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                         peerIsUnix = withContext(Dispatchers.IO) { RdpConnector.isPeerUnix() }
                         // Task 2: Start foreground service on first successful connection
                         if (!previouslyConnected) {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != 
-                                    android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                                    // Silently skip service if notification permission not granted
-                                } else {
-                                    RdpSessionForegroundService.start(context.applicationContext, device.name)
-                                }
-                            } else {
-                                RdpSessionForegroundService.start(context.applicationContext, device.name)
-                            }
+                            RdpSessionForegroundService.start(context.applicationContext, device.name)
                         }
                         val display = withContext(Dispatchers.IO) {
                             RdpConnector.updateDisplay(viewportSize.width, viewportSize.height, device.width, device.height)

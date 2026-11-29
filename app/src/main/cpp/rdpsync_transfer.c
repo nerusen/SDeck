@@ -2,6 +2,8 @@
 #include "rdpsync_transfer.h"
 #include "rdpsync_ubuntu_ime.h"
 #include "rdpsync_workspace.h"
+#include "rdpsync_utf.h"
+#include <jni.h>
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -51,6 +53,8 @@ struct RdpTransfer {
     uint8_t text_utf8[RDPSYNC_TEXT_OFFER_MAX_UTF8];
     uint8_t text_utf16[RDPSYNC_TEXT_OFFER_MAX_UTF16];
 };
+static JavaVM* g_clipboard_vm;
+void rdpsync_transfer_set_java_vm(JavaVM* vm) { g_clipboard_vm = vm; }
 static atomic_uint_fast64_t next_token = 1;
 static atomic_uint_fast64_t next_wire_id = 1;
 static uint64_t token_new(void) { uint64_t n=atomic_fetch_add(&next_token,1); return n && n <= INT64_MAX ? n : 0; }
@@ -288,15 +292,26 @@ static UINT ready_callback(CliprdrClientContext* c,const CLIPRDR_MONITOR_READY* 
         CB_USE_LONG_FORMAT_NAMES|CB_STREAM_FILECLIP_ENABLED|CB_FILECLIP_NO_FILE_PATHS|CB_CAN_LOCK_CLIPDATA};
     CLIPRDR_CAPABILITIES caps={.cCapabilitiesSets=1,.capabilitySets=(void*)&general};
     UINT rc=control_admit(t,24);if(rc)return rc;rc=c->ClientCapabilities(c,&caps);if(rc)return rc;
-    pthread_mutex_lock(&t->mutex);t->ready=1;t->capability=t->file_only_blocked?-2:(t->peer_files?1:-1);if(!t->file_only_blocked)t->advertise=1;if(t->text_cond_ready)pthread_cond_broadcast(&t->text_cond);pthread_mutex_unlock(&t->mutex);return CHANNEL_RC_OK;
+    pthread_mutex_lock(&t->mutex);
+    t->ready=1;
+    t->capability=t->file_only_blocked?-2:(t->peer_files?1:-1);
+    if(!t->file_only_blocked)t->advertise=1;
+    if(t->text_utf16_len>0)t->advertise_text=1;
+    if(t->text_cond_ready)pthread_cond_broadcast(&t->text_cond);
+    pthread_mutex_unlock(&t->mutex);
+    return CHANNEL_RC_OK;
 }
 static UINT formats_callback(CliprdrClientContext* c,const CLIPRDR_FORMAT_LIST* f) {
     RdpTransfer* t=transfer_from(c);if(!t||!f)return ERROR_INVALID_PARAMETER;uint32_t format=0;
-    if(f->numFormats<=256&&(!f->numFormats||f->formats))for(UINT32 i=0;i<f->numFormats;i++)
+    if(f->numFormats<=256&&(!f->numFormats||f->formats))for(UINT32 i=0;i<f->numFormats;i++) {
         if(f->formats[i].formatName&&!strcmp(f->formats[i].formatName,"FileGroupDescriptorW"))format=f->formats[i].formatId;
+        if(f->formats[i].formatId==13U)format=13U;
+        else if(format==0&&f->formats[i].formatId==1U)format=1U;
+    }
     pthread_mutex_lock(&t->mutex);
     const int text_only=t->file_only_blocked;
-    t->remote_format=text_only?0:format;
+    t->remote_format=format;
+    if(format==13U||format==1U)t->request_list=1;
     if(t->receive_token)clear_receive(t,TF_STALE);
     pthread_mutex_unlock(&t->mutex);
     UINT rc=text_only?CHANNEL_RC_OK:control_admit(t,8);
@@ -345,13 +360,52 @@ static UINT format_request_callback(CliprdrClientContext* c,const CLIPRDR_FORMAT
 static UINT format_data_callback(CliprdrClientContext* c,const CLIPRDR_FORMAT_DATA_RESPONSE* p) {
     RdpTransfer* t=transfer_from(c);if(!t||!p)return ERROR_INVALID_PARAMETER;
     pthread_mutex_lock(&t->mutex);
-    if(!t->list_inflight){pthread_mutex_unlock(&t->mutex);return CHANNEL_RC_OK;}
+    const uint32_t remote_format=t->remote_format;
+    const BYTE* data=p->requestedFormatData;
+    const UINT32 data_len=p->common.dataLen;
+    if(!t->list_inflight && remote_format!=13U && remote_format!=1U){pthread_mutex_unlock(&t->mutex);return CHANNEL_RC_OK;}
     t->list_inflight=0;t->format_admitted=0;
     if(t->receive_token&&t->list_valid&&t->phase==1) {
         int rc=p->common.msgFlags!=CB_RESPONSE_OK?TF_INVALID:rdpsync_transfer_parse_manifest(p->requestedFormatData,p->common.dataLen,t->received,&t->receive_count,&t->receive_total);
         t->error=rc;t->phase=rc?5:2;
     }
-    pthread_mutex_unlock(&t->mutex);return CHANNEL_RC_OK;
+    char* utf8=NULL;
+    if(p->common.msgFlags==CB_RESPONSE_OK && data && data_len>0 &&
+       (remote_format==13U||remote_format==1U)) {
+        if(remote_format==13U) {
+            size_t units=data_len/sizeof(uint16_t);
+            utf8=rdpsync_utf16_to_utf8((const uint16_t*)data,units,NULL);
+        } else {
+            size_t len=data_len;
+            while(len>0&&data[len-1]==0)--len;
+            utf8=malloc(len+1);
+            if(utf8){memcpy(utf8,data,len);utf8[len]=0;}
+        }
+    }
+    pthread_mutex_unlock(&t->mutex);
+    if(utf8) {
+        JNIEnv* env=NULL;
+        int attached=0;
+        if(g_clipboard_vm) {
+            if((*g_clipboard_vm)->GetEnv(g_clipboard_vm,(void**)&env,JNI_VERSION_1_6)!=JNI_OK) {
+                attached=(*g_clipboard_vm)->AttachCurrentThread(g_clipboard_vm,&env,NULL)==JNI_OK;
+            }
+        }
+        if(env) {
+            jclass cls=(*env)->FindClass(env,"com/rdp/sync/network/RdpConnector");
+            if(cls) {
+                jmethodID callback=(*env)->GetStaticMethodID(env,cls,"onRemoteClipboardText","(Ljava/lang/String;)V");
+                if(callback) {
+                    jstring text=(*env)->NewStringUTF(env,utf8);
+                    if(text){(*env)->CallStaticVoidMethod(env,cls,callback,text);(*env)->DeleteLocalRef(env,text);}
+                }
+                (*env)->DeleteLocalRef(env,cls);
+            }
+        }
+        if(attached) (*g_clipboard_vm)->DetachCurrentThread(g_clipboard_vm);
+        free(utf8);
+    }
+    return CHANNEL_RC_OK;
 }
 static UINT lock_callback(CliprdrClientContext* c,const CLIPRDR_LOCK_CLIPBOARD_DATA* p) {
     RdpTransfer* t=transfer_from(c);if(!t||!p)return ERROR_INVALID_PARAMETER;pthread_mutex_lock(&t->mutex);
@@ -532,10 +586,6 @@ uint64_t rdpsync_transfer_offer_text(RdpTransfer* t, const uint8_t* utf8, size_t
     const size_t utf16_len = rdpsync_encode_cf_unicodetext(utf8, utf8_len, encoded, sizeof(encoded));
     if (utf16_len == 0) return 0;
     pthread_mutex_lock(&t->mutex);
-    if (!t->ready || !t->context) {
-        pthread_mutex_unlock(&t->mutex);
-        return 0;
-    }
     ensure_text_cond_locked(t);
     memcpy(t->text_utf8, utf8, utf8_len);
     t->text_utf8_len = utf8_len;
