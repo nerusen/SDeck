@@ -58,6 +58,7 @@ int rdpsync_transfer_request_chunk(RdpTransfer* transfer, uint64_t token, size_t
 int rdpsync_transfer_take_chunk(RdpTransfer* transfer, uint64_t token, uint8_t* out, size_t capacity);
 int rdpsync_transfer_finish(RdpTransfer* transfer, uint64_t token);
 void rdpsync_transfer_set_text_only(RdpTransfer* transfer, int text_only);
+void rdpsync_transfer_set_clipboard_sync_enabled(RdpTransfer* transfer, int enabled);
 void rdpsync_transfer_set_java_vm(JavaVM* vm);
 uint64_t rdpsync_transfer_offer_text(RdpTransfer* transfer, const uint8_t* utf8, size_t utf8_len);
 int rdpsync_transfer_wait_text_ack(RdpTransfer* transfer, uint64_t seq, int timeout_ms);
@@ -65,4 +66,6 @@ int rdpsync_transfer_wait_text_served(RdpTransfer* transfer, uint64_t seq, int t
 int rdpsync_transfer_is_unix_peer(RdpTransfer* transfer);
 int rdpsync_transfer_is_ready(RdpTransfer* transfer);
 int rdpsync_transfer_is_xrdp_peer(RdpTransfer* t);
+/* state: 0 disabled, 1 waiting for MonitorReady, 2 ready; followed by rx/tx counts. */
+void rdpsync_transfer_cliprdr_state(RdpTransfer* transfer, int64_t state[3]);
 #endif

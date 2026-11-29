@@ -1,6 +1,9 @@
 package com.rdp.sync
 
 import android.os.Bundle
+import android.os.Build
+import android.app.PictureInPictureParams
+import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -19,14 +22,74 @@ import androidx.core.graphics.drawable.IconCompat
 import com.rdp.sync.data.AppThemeMode
 import com.rdp.sync.ui.navigation.AppNavigation
 import com.rdp.sync.ui.designsystem.theme.SDeckTheme
+import com.rdp.sync.ui.rdp.PipPermissionHelper
 import kotlinx.coroutines.flow.MutableSharedFlow
 
 class MainActivity : ComponentActivity() {
     private val navigationIntents = MutableSharedFlow<Intent>(extraBufferCapacity = 1)
+    var isRdpSessionConnected = false
+        private set
+    var desktopWidth = 1280
+        private set
+    var desktopHeight = 720
+        private set
+    var isDisconnectDialogOpen = false
+        private set
+
+    fun updateRdpSessionPipState(connected: Boolean, width: Int, height: Int, disconnectDialogOpen: Boolean) {
+        isRdpSessionConnected = connected
+        desktopWidth = width
+        desktopHeight = height
+        isDisconnectDialogOpen = disconnectDialogOpen
+        updatePictureInPictureParams()
+    }
+
+    fun buildPictureInPictureParams(): PictureInPictureParams {
+        val width = desktopWidth.coerceIn(100, 7680)
+        val height = desktopHeight.coerceIn(100, 7680)
+        val ratio = when {
+            width.toDouble() / height > 2.39 -> Rational(239, 100)
+            height.toDouble() / width > 2.39 -> Rational(100, 239)
+            else -> Rational(width, height)
+        }
+        val builder = PictureInPictureParams.Builder().setAspectRatio(ratio)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(isRdpSessionConnected && !isDisconnectDialogOpen &&
+                PipPermissionHelper.isPictureInPictureAllowed(this))
+        }
+        return builder.build()
+    }
+
+    private fun updatePictureInPictureParams() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            (!isRdpSessionConnected || isDisconnectDialogOpen ||
+                !PipPermissionHelper.isPictureInPictureAllowed(this))) {
+            setPictureInPictureParams(PictureInPictureParams.Builder().setAutoEnterEnabled(false).build())
+            return
+        }
+        if (isRdpSessionConnected && !isDisconnectDialogOpen &&
+            PipPermissionHelper.isPictureInPictureAllowed(this)) {
+            setPictureInPictureParams(buildPictureInPictureParams())
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (isRdpSessionConnected && !isDisconnectDialogOpen && !isInPictureInPictureMode &&
+            PipPermissionHelper.isPictureInPictureAllowed(this)) {
+            runCatching { enterPictureInPictureMode(buildPictureInPictureParams()) }
+                .onFailure { Log.w(TAG, "Unable to enter picture-in-picture mode", it) }
+        }
+    }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) com.rdp.sync.network.RdpConnector.readAndSendAndroidClipboard(applicationContext)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updatePictureInPictureParams()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

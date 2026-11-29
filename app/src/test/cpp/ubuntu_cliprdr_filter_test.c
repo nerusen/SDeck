@@ -1,6 +1,7 @@
 /* End-to-end verification linking unmodified FreeRDP 3.32.2 cliprdr_format.c + cliprdr_common.c
  * with production rdpsync_transfer.c to prove outbound Chinese CF_UNICODETEXT (13) survives
- * FreeRDP_ClipboardFeatureMask across consecutive commits and never leaks remote text. */
+ * FreeRDP_ClipboardFeatureMask across consecutive commits; inbound clipboard handling is
+ * exercised by transfer_test.c. */
 #define _GNU_SOURCE
 #include <assert.h>
 #include <stdarg.h>
@@ -106,11 +107,12 @@ int main(void) {
     assert(stripped.numFormats == 0);
     cliprdr_free_format_list(&stripped);
 
-    /* 2. Prove v1.3.3 mask (CLIPRDR_FLAG_LOCAL_TO_REMOTE, with file transfer OFF and ON) preserves CF_UNICODETEXT (13)
-     *    across 20 consecutive Chinese & mixed text commits and serves exact UTF-16LE payloads! */
+    /* Bidirectional text masks (with file transfer OFF and ON) preserve CF_UNICODETEXT (13)
+     * across 20 consecutive Chinese & mixed text commits and serve exact UTF-16LE payloads. */
     const UINT32 masks[2] = {
-        CLIPRDR_FLAG_LOCAL_TO_REMOTE,
-        CLIPRDR_FLAG_LOCAL_TO_REMOTE | CLIPRDR_FLAG_LOCAL_TO_REMOTE_FILES | CLIPRDR_FLAG_REMOTE_TO_LOCAL_FILES
+        CLIPRDR_FLAG_LOCAL_TO_REMOTE | CLIPRDR_FLAG_REMOTE_TO_LOCAL,
+        CLIPRDR_FLAG_LOCAL_TO_REMOTE | CLIPRDR_FLAG_REMOTE_TO_LOCAL |
+            CLIPRDR_FLAG_LOCAL_TO_REMOTE_FILES | CLIPRDR_FLAG_REMOTE_TO_LOCAL_FILES
     };
     const char* samples[4] = {
         "你好Ubuntu图形桌面",

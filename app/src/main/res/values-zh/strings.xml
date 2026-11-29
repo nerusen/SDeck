@@ -89,6 +89,8 @@
     <string name="connect_missing_password">此配置未包含密码。请返回编辑设备，输入密码后再连接。</string>
     <string name="connect_locked_password">保存的凭据无法解密。请返回编辑设备，重新输入密码后再连接。</string>
     <string name="connect_invalid_endpoint">连接地址或服务器名称无效，无法安全验证证书。</string>
+    <string name="status_remote_app_server_rejected">服务器拒绝了 RemoteApp（Windows Pro 请改用“单应用 / Alternate Shell”模式，而不要使用 RAIL）</string>
+    <string name="status_server_signed_out">服务器已注销此会话</string>
     <string name="connecting_size">正在连接（%1$d × %2$d）…</string>
     <string name="input_busy">输入队列繁忙，已安全释放按键。请重新操作。</string>
     <string name="text_interrupted">文字发送中断，可能只发送了部分内容，请检查远程文本。</string>

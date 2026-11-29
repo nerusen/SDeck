@@ -1,6 +1,7 @@
 static void* thread_fn(void* arg) {
     RdpSession* s = arg;
     freerdp* instance = s->instance;
+    const uint64_t myGen = (uint64_t)s->generation;
     s_status(s, "正在连接...");
     const BOOL session_ready = s_from_ctx(instance->context) == s;
     const BOOL callback_ready = instance->VerifyX509Certificate == verify_x509_certificate;
@@ -25,7 +26,8 @@ static void* thread_fn(void* arg) {
     }
     atomic_store(&s->connected, 1);
     s_status(s, "已连接");
-    while (!atomic_load(&s->terminating)) {
+    while (!atomic_load(&s->terminating) &&
+           myGen == atomic_load(&g_sessionGeneration)) {
         if (s->wake_event) ResetEvent(s->wake_event);
         int transfer_sent = 0;
         if (rdpsync_transfer_pump_ex(s->transfer, &transfer_sent) != CHANNEL_RC_OK) { s_error(s, "文件传输通道发送失败"); break; }
@@ -56,6 +58,16 @@ static void* thread_fn(void* arg) {
             break;
         }
         if (freerdp_shall_disconnect_context(instance->context)) break;
+    }
+    const UINT32 errInfo = freerdp_get_last_error(instance->context);
+    if (errInfo == ERRINFO_LOGOFF_BY_USER || errInfo == ERRINFO_RPC_INITIATED_DISCONNECT ||
+        errInfo == ERRINFO_RPC_INITIATED_LOGOFF) {
+        pthread_mutex_lock(&s->mutex);
+        s->intentional_server_logoff = 1;
+        snprintf(s->last_error, sizeof(s->last_error), "Server signed out of the session");
+        snprintf(s->status, sizeof(s->status), "Server signed out of the session");
+        pthread_mutex_unlock(&s->mutex);
+        s_diag(s, "disconnect=server-signout-intentional");
     }
     /* Best effort if transport still exists; no claim of delivery after network loss. */
     release_remote_inputs(s);
@@ -203,7 +215,7 @@ JNIEXPORT jboolean JNICALL Java_com_rdp_sync_network_RdpConnector_nativeCheckRun
                 failed = "通道设置";
                 result = configure_session_profile(instance->context->settings, 1280, 720, 100,
                     TRUE, compatibility, FALSE, FALSE) &&
-                    configure_clipboard_profile(instance->context->settings, transfer_enabled, text_enabled);
+                    configure_clipboard_profile(instance->context->settings, transfer_enabled, text_enabled, FALSE);
                 invariant = certificate_context_failure(instance, probe, 1);
                 if (invariant) { failed = invariant; result = 0; }
             }
@@ -277,7 +289,12 @@ static jint rdpsync_native_connect(
     if (!host || !user || !password || !domain || (jserver_name && !server_name) ||
         (jexpected_fingerprint && !expected_pin)) goto release;
     if (!*host || strlen(host) >= 256 || (server_name && strlen(server_name) >= 256)) goto release;
+    if ((launch_mode && strlen(launch_mode) >= 32) ||
+        (remote_app_program && strlen(remote_app_program) >= 1024) ||
+        (remote_app_args && strlen(remote_app_args) >= 2048) ||
+        (remote_app_workdir && strlen(remote_app_workdir) >= 1024)) goto release;
     pthread_mutex_lock(&g_lifecycle_lock);
+    const uint64_t my_generation = atomic_fetch_add(&g_sessionGeneration, 1) + 1;
     const char* failure_stage = "运行目录";
     if (!g_runtime_home[0]) goto failure;
     pthread_mutex_lock(&g_lock);
@@ -321,14 +338,27 @@ static jint rdpsync_native_connect(
         goto failure;
     }
     snprintf(session->launch_mode, sizeof(session->launch_mode), "%s", launch_mode ? launch_mode : "DESKTOP");
-    snprintf(session->remote_app_program, sizeof(session->remote_app_program), "%s", remote_app_program ? remote_app_program : "");
+    const char* configured_program = remote_app_program ? remote_app_program : "";
+    if (!strcmp(session->launch_mode, "REMOTE_APP") && configured_program[0] &&
+        strncmp(configured_program, "||", 2) != 0 &&
+        !strchr(configured_program, '\\') && !strchr(configured_program, '/') &&
+        !strcasestr(configured_program, ".exe")) {
+        const int length = snprintf(session->remote_app_program,
+            sizeof(session->remote_app_program), "||%s", configured_program);
+        if (length < 0 || (size_t)length >= sizeof(session->remote_app_program)) {
+            session_destroy(session);
+            goto failure;
+        }
+    } else {
+        snprintf(session->remote_app_program, sizeof(session->remote_app_program), "%s", configured_program);
+    }
     snprintf(session->remote_app_args, sizeof(session->remote_app_args), "%s", remote_app_args ? remote_app_args : "");
     snprintf(session->remote_app_workdir, sizeof(session->remote_app_workdir), "%s", remote_app_workdir ? remote_app_workdir : "");
     snprintf(session->endpoint_host, sizeof(session->endpoint_host), "%s", host);
     snprintf(session->endpoint_name, sizeof(session->endpoint_name), "%s", server_name && *server_name ? server_name : host);
     session->endpoint_port = port;
     session->expected_pin_state = rdpsync_normalize_pin(expected_pin, session->expected_fingerprint);
-    pthread_mutex_lock(&g_lock); session->generation = ++g_next_generation; pthread_mutex_unlock(&g_lock);
+    session->generation = (int64_t)my_generation;
     if (shared_space_mode) {
         failure_stage = "共享空间会话";
         session->drive = rdpsync_drive_new(workspace, session->generation, shared_space_mode, workspace_pattern_key, NULL);
@@ -338,12 +368,13 @@ static jint rdpsync_native_connect(
     session->file_transfer_enabled = transfer_enabled;
     const int tb_override = atomic_exchange(&g_next_text_bridge, -1);
     session->text_bridge_enabled = !compatibility && (tb_override != 0);
-    session->clipboard_sync_enabled = atomic_exchange(&g_next_clipboard_sync, 0);
+    session->clipboard_sync_enabled = !compatibility && atomic_exchange(&g_next_clipboard_sync, 0);
     session->remote_audio_enabled = atomic_exchange(&g_next_remote_audio, 0);
     const BOOL cliprdr_active = session->file_transfer_enabled || session->text_bridge_enabled || session->clipboard_sync_enabled;
     session->transfer = rdpsync_transfer_new(session->generation, cliprdr_active);
     if (!session->transfer) { session_destroy(session); goto failure; }
     rdpsync_transfer_set_text_only(session->transfer, !session->file_transfer_enabled && session->text_bridge_enabled);
+    rdpsync_transfer_set_clipboard_sync_enabled(session->transfer, session->clipboard_sync_enabled);
     failure_stage = "唤醒事件";
     session->wake_event = CreateEvent(NULL, TRUE, FALSE, NULL);
     if (!session->wake_event) { session_destroy(session); goto failure; }
@@ -370,7 +401,8 @@ static jint rdpsync_native_connect(
     failure_stage = "显示与通道设置";
     if (!configure_session_profile(settings, width, height, scaling_percent, touch, compatibility,
             session->clipboard_sync_enabled, session->remote_audio_enabled) ||
-        !configure_clipboard_profile(settings, session->file_transfer_enabled, session->text_bridge_enabled) ||
+        !configure_clipboard_profile(settings, session->file_transfer_enabled, session->text_bridge_enabled,
+            session->clipboard_sync_enabled) ||
         !rdpsync_drive_configure(session->drive, session->instance->context)) {
         session_destroy(session); goto failure;
     }
@@ -478,6 +510,7 @@ JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect(JNIE
 JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeDisconnect(JNIEnv* e,jobject o) {
     (void)e; (void)o;
     pthread_mutex_lock(&g_lifecycle_lock);
+    (void)atomic_fetch_add(&g_sessionGeneration, 1);
     pthread_mutex_lock(&g_lock);
     RdpSession* old = g_session; g_session = NULL;
     pthread_mutex_unlock(&g_lock);
@@ -548,11 +581,21 @@ JNIEXPORT jstring JNICALL Java_com_rdp_sync_network_RdpConnector_nativeGetDiag(J
     pthread_mutex_lock(&g_lock);
     RdpSession* s = g_session;
     if (s) {
+        int64_t cliprdr[3];
+        rdpsync_transfer_cliprdr_state(s->transfer, cliprdr);
+        char cliprdr_line[96];
+        if (cliprdr[0] == 2)
+            snprintf(cliprdr_line, sizeof(cliprdr_line), "cliprdr=ready (rx=%lld, tx=%lld)\n",
+                (long long)cliprdr[1], (long long)cliprdr[2]);
+        else
+            snprintf(cliprdr_line, sizeof(cliprdr_line), "cliprdr=%s\n",
+                cliprdr[0] == 1 ? "waiting" : "disabled");
         pthread_mutex_lock(&s->mutex);
-        snprintf(text, sizeof(text), "%srdpei=%s\ndisplay-state=%d\nframe=%dx%d\n"
+        snprintf(text, sizeof(text), "%s%sserver-logoff=%s\nrdpei=%s\ndisplay-state=%d\nframe=%dx%d\n"
                  "rtt-ms=%lld\nbandwidth-kbps=%lld\ninput-queue-drops=%lld\n"
                  "gfx=%s\ngfx-last-codec=%d\ngfx-decoded-commands=%lld\n",
-                 s->diag, s->touch_available ? "connected" : "not-negotiated", s->disp_state,
+                 s->diag, cliprdr_line, s->intentional_server_logoff ? "intentional" : "false",
+                 s->touch_available ? "connected" : "not-negotiated", s->disp_state,
                  s->fb_width, s->fb_height, (long long)s->rtt_ms, (long long)s->bandwidth_kbps,
                  (long long)s->input_drops,
                  s->gfx_ready ? (s->hw_h264_active ? "hw-h264-ready" : "software-ready") : "not-negotiated",
@@ -1142,12 +1185,12 @@ JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeSendClipboar
     if(s&&atomic_load(&s->connected)&&!atomic_load(&s->terminating)){transfer=s->transfer;wake=s->wake_event;}
     pthread_mutex_unlock(&g_lock);
     uint64_t seq=0;
-    if(transfer&&len>0) {
+    if(transfer) {
         seq=rdpsync_transfer_offer_text(transfer,(const uint8_t*)raw,len);
         if(seq&&wake)SetEvent(wake);
     }
     (*e)->ReleaseStringUTFChars(e,text,raw);
-    if(len==0)return 0;
+    if(len==0&&!transfer)return 0;
     if(!transfer)return -1;
     if(!seq)return -2;
     return rdpsync_transfer_wait_text_ack(transfer,seq,1500)==0?0:-2;

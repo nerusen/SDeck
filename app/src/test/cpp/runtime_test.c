@@ -113,28 +113,35 @@ int main(void) {
     uint_options[FreeRDP_ClipboardFeatureMask] |= CLIPRDR_FLAG_LOCAL_TO_REMOTE;
     assert(!load_session_channels(&profile_instance)); /* text not enabled on this owner */
 
-    /* Outbound text bridge enabled (default non-compat session): permits CLIPRDR_FLAG_LOCAL_TO_REMOTE
-     * while strictly rejecting CLIPRDR_FLAG_REMOTE_TO_LOCAL (remote clipboard never pulled). */
+    /* The text bridge remains outbound-only unless clipboard sync is enabled. */
     transfer_owner.file_transfer_enabled = 0;
     transfer_owner.text_bridge_enabled = 1;
-    assert(configure_clipboard_profile(NULL, FALSE, TRUE));
+    assert(configure_clipboard_profile(NULL, FALSE, TRUE, FALSE));
     assert(bool_options[FreeRDP_RedirectClipboard]);
     assert(uint_options[FreeRDP_ClipboardFeatureMask] == CLIPRDR_FLAG_LOCAL_TO_REMOTE);
     assert(load_session_channels(&profile_instance));
     uint_options[FreeRDP_ClipboardFeatureMask] |= CLIPRDR_FLAG_REMOTE_TO_LOCAL;
-    assert(!load_session_channels(&profile_instance)); /* remote-to-local text strictly forbidden */
+    assert(!load_session_channels(&profile_instance)); /* unexpected direction is still rejected */
 
-    /* Combined file transfer + outbound text bridge */
+    transfer_owner.clipboard_sync_enabled = 1;
+    assert(configure_clipboard_profile(NULL, FALSE, TRUE, TRUE));
+    assert(uint_options[FreeRDP_ClipboardFeatureMask] ==
+        (CLIPRDR_FLAG_LOCAL_TO_REMOTE | CLIPRDR_FLAG_REMOTE_TO_LOCAL));
+    assert(load_session_channels(&profile_instance));
+
+    /* Combined file transfer + text bridge + bidirectional clipboard sync. */
     transfer_owner.file_transfer_enabled = 1;
     transfer_owner.text_bridge_enabled = 1;
-    assert(configure_clipboard_profile(NULL, TRUE, TRUE));
+    assert(configure_clipboard_profile(NULL, TRUE, TRUE, TRUE));
     assert(uint_options[FreeRDP_ClipboardFeatureMask] ==
-        (CLIPRDR_FLAG_LOCAL_TO_REMOTE | CLIPRDR_FLAG_LOCAL_TO_REMOTE_FILES | CLIPRDR_FLAG_REMOTE_TO_LOCAL_FILES));
+        (CLIPRDR_FLAG_LOCAL_TO_REMOTE | CLIPRDR_FLAG_REMOTE_TO_LOCAL |
+         CLIPRDR_FLAG_LOCAL_TO_REMOTE_FILES | CLIPRDR_FLAG_REMOTE_TO_LOCAL_FILES));
     assert(load_session_channels(&profile_instance));
 
     assert(configure_transfer_profile(NULL, FALSE));
     transfer_owner.file_transfer_enabled = 0;
     transfer_owner.text_bridge_enabled = 0;
+    transfer_owner.clipboard_sync_enabled = 0;
     assert(load_session_channels(&profile_instance));
 
     char root[] = "/tmp/rdpsync-runtime-test-XXXXXX";

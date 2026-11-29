@@ -5,14 +5,14 @@
 #include <string.h>
 #include <unistd.h>
 #include "../../main/cpp/rdpsync_transfer.c"
-static unsigned sends,format_count,response_flags,response_size;
-static uint32_t last_stream,last_clip;
+static unsigned sends,format_count,format_send_calls,response_flags,response_size;
+static uint32_t last_stream,last_clip,last_format_id,last_requested_format,list_response_flags;
 static uint8_t response_bytes[TF_MANIFEST_MAX];
 static CLIPRDR_FILE_CONTENTS_REQUEST last_request;
-static UINT send_caps(CliprdrClientContext* c,const CLIPRDR_CAPABILITIES* p){(void)c;assert(p->cCapabilitiesSets==1);return 0;}
-static UINT send_formats(CliprdrClientContext* c,const CLIPRDR_FORMAT_LIST* p){(void)c;format_count=p->numFormats;++sends;return 0;}
-static UINT send_format_response(CliprdrClientContext* c,const CLIPRDR_FORMAT_LIST_RESPONSE* p){(void)c;assert(p->common.msgFlags==CB_RESPONSE_OK);return 0;}
-static UINT send_data_request(CliprdrClientContext* c,const CLIPRDR_FORMAT_DATA_REQUEST* p){(void)c;assert(p->requestedFormatId==123);++sends;return 0;}
+static UINT send_caps(CliprdrClientContext* c,const CLIPRDR_CAPABILITIES* p){(void)c;assert(p->cCapabilitiesSets==1);const CLIPRDR_GENERAL_CAPABILITY_SET* g=(const CLIPRDR_GENERAL_CAPABILITY_SET*)p->capabilitySets;assert(g->version==CB_CAPS_VERSION_2&&(g->generalFlags&CB_USE_LONG_FORMAT_NAMES));return 0;}
+static UINT send_formats(CliprdrClientContext* c,const CLIPRDR_FORMAT_LIST* p){(void)c;format_count=p->numFormats;last_format_id=p->numFormats?p->formats[0].formatId:0;++format_send_calls;++sends;return 0;}
+static UINT send_format_response(CliprdrClientContext* c,const CLIPRDR_FORMAT_LIST_RESPONSE* p){(void)c;list_response_flags=p->common.msgFlags;assert(p->common.msgFlags==CB_RESPONSE_OK);return 0;}
+static UINT send_data_request(CliprdrClientContext* c,const CLIPRDR_FORMAT_DATA_REQUEST* p){(void)c;last_requested_format=p->requestedFormatId;++sends;return 0;}
 static UINT send_data(CliprdrClientContext* c,const CLIPRDR_FORMAT_DATA_RESPONSE* p){(void)c;response_flags=p->common.msgFlags;response_size=p->common.dataLen;if(response_size)memcpy(response_bytes,p->requestedFormatData,response_size);return 0;}
 static UINT send_lock(CliprdrClientContext* c,const CLIPRDR_LOCK_CLIPBOARD_DATA* p){(void)c;last_clip=p->clipDataId;return 0;}
 static UINT send_unlock(CliprdrClientContext* c,const CLIPRDR_UNLOCK_CLIPBOARD_DATA* p){(void)c;assert(p->clipDataId);return 0;}
@@ -39,12 +39,41 @@ int main(void){
     CliprdrClientContext c={.ClientCapabilities=send_caps,.ClientFormatList=send_formats,.ClientFormatListResponse=send_format_response,.ClientFormatDataRequest=send_data_request,.ClientFormatDataResponse=send_data,.ClientLockClipboardData=send_lock,.ClientUnlockClipboardData=send_unlock,.ClientFileContentsRequest=send_request,.ClientFileContentsResponse=send_contents};
     rdpsync_transfer_attach(t,&c);
     CLIPRDR_GENERAL_CAPABILITY_SET gen={CB_CAPSTYPE_GENERAL,CB_CAPSTYPE_GENERAL_LEN,CB_CAPS_VERSION_2,CB_STREAM_FILECLIP_ENABLED|CB_CAN_LOCK_CLIPDATA};
-    CLIPRDR_CAPABILITIES caps={.cCapabilitiesSets=1,.capabilitySets=(void*)&gen};assert(!c.ServerCapabilities(&c,&caps));assert(!c.MonitorReady(&c,NULL));assert(!rdpsync_transfer_pump(t)&&format_count==0);
-    int64_t state[10];rdpsync_transfer_state(t,state);assert(state[0]==77&&state[1]==1);
+    CLIPRDR_CAPABILITIES caps={.cCapabilitiesSets=1,.capabilitySets=(void*)&gen};assert(!c.ServerCapabilities(&c,&caps));assert(!c.MonitorReady(&c,NULL));
+    assert(format_count==1&&last_format_id==13&&format_send_calls==1);
+    assert(!rdpsync_transfer_pump(t)&&format_count==1&&format_send_calls==1);
+    CLIPRDR_FORMAT remote_text_formats[]={{1,NULL},{13,NULL}};
+    CLIPRDR_FORMAT_LIST remote_text_list={.numFormats=2,.formats=remote_text_formats};
+    assert(!c.ServerFormatList(&c,&remote_text_list)&&list_response_flags==CB_RESPONSE_OK&&last_requested_format==0);
+    rdpsync_transfer_set_clipboard_sync_enabled(t,1);
+    assert(!c.ServerFormatList(&c,&remote_text_list)&&list_response_flags==CB_RESPONSE_OK&&last_requested_format==13);
+    CLIPRDR_FORMAT_LIST empty_remote_list={0};
+    assert(!c.ServerFormatList(&c,&empty_remote_list)&&last_requested_format==13);
+    uint16_t remote_text[]={ 'R','D','P',0 };
+    CLIPRDR_FORMAT_DATA_RESPONSE remote_text_response={.common={.msgFlags=CB_RESPONSE_OK|CB_RESPONSE_FAIL,.dataLen=sizeof(remote_text)},.requestedFormatData=(const BYTE*)remote_text};
+    assert(!c.ServerFormatDataResponse(&c,&remote_text_response));
+    assert(!t->list_inflight&&!t->clipboard_request_inflight);
+    CLIPRDR_FORMAT named_unicode={0,"UnicodeText"};
+    remote_text_list.numFormats=1;remote_text_list.formats=&named_unicode;
+    assert(!c.ServerFormatList(&c,&remote_text_list)&&last_requested_format==13);
+    remote_text_response.common.msgFlags=CB_RESPONSE_OK;
+    assert(!c.ServerFormatDataResponse(&c,&remote_text_response));
+    remote_text_list.formats=remote_text_formats;remote_text_list.numFormats=1;
+    assert(!c.ServerFormatList(&c,&remote_text_list)&&last_requested_format==1);
+    CLIPRDR_FORMAT_DATA_RESPONSE remote_ansi_response={.common={.msgFlags=CB_RESPONSE_OK,.dataLen=3},.requestedFormatData=(const BYTE*)"RDP"};
+    assert(!c.ServerFormatDataResponse(&c,&remote_ansi_response));
+    int64_t state[10];rdpsync_transfer_state(t,state);assert(state[0]==77&&state[1]==8&&state[2]==9);
+    assert(rdpsync_transfer_offer_text(t,NULL,0));
+    assert(!rdpsync_transfer_pump(t)&&format_count==1&&last_format_id==13);
+    CLIPRDR_FORMAT_DATA_REQUEST fr={.requestedFormatId=13};
+    assert(!c.ServerFormatDataRequest(&c,&fr)&&response_flags==CB_RESPONSE_OK&&response_size==2&&response_bytes[0]==0&&response_bytes[1]==0);
+    assert(rdpsync_transfer_offer_text(t,(const uint8_t*)"A",1));
+    assert(!rdpsync_transfer_pump(t)&&last_format_id==13);
+    assert(!c.ServerFormatDataRequest(&c,&fr)&&response_flags==CB_RESPONSE_OK&&response_size==4&&response_bytes[0]=='A'&&response_bytes[1]==0&&response_bytes[2]==0&&response_bytes[3]==0);
     char path[]="/tmp/rdpsync-transfer-test-XXXXXX";int rw=mkstemp(path);assert(rw>=0&&write(rw,"ABCD",4)==4);int fd=open(path,O_RDONLY|O_CLOEXEC);assert(fd>=0);unlink(path);
     assert(rdpsync_transfer_offer(t,76,files,&fd,1)==TF_STALE);assert(rdpsync_transfer_offer(t,77,files,&rw,1)==TF_INVALID);
     int64_t offered=rdpsync_transfer_offer(t,77,files,&fd,1);assert(offered>0);close(fd);close(rw);assert(rdpsync_transfer_retained(t,offered));assert(!rdpsync_transfer_pump(t)&&format_count==1);
-    CLIPRDR_FORMAT_DATA_REQUEST fr={.requestedFormatId=TF_FORMAT_ID};assert(!c.ServerFormatDataRequest(&c,&fr)&&response_flags==CB_RESPONSE_OK&&response_size==596);
+    fr.requestedFormatId=TF_FORMAT_ID;assert(!c.ServerFormatDataRequest(&c,&fr)&&response_flags==CB_RESPONSE_OK&&response_size==596);
     fr.requestedFormatId=13;assert(!c.ServerFormatDataRequest(&c,&fr)&&response_flags==CB_RESPONSE_FAIL);
     CLIPRDR_LOCK_CLIPBOARD_DATA lock={.clipDataId=41};assert(!c.ServerLockClipboardData(&c,&lock));
     CLIPRDR_FILE_CONTENTS_REQUEST req={.streamId=11,.listIndex=0,.dwFlags=FILECONTENTS_RANGE,.cbRequested=4,.haveClipDataId=1,.clipDataId=41};
@@ -65,14 +94,17 @@ int main(void){
     assert(!c.ServerFileContentsRequest(&c,&req)&&response_flags==CB_RESPONSE_OK&&!memcmp(response_bytes,"WXYZ",4));
     assert(!rdpsync_transfer_cancel(t,replacement));
     CLIPRDR_FORMAT fmt={123,"FileGroupDescriptorW"};CLIPRDR_FORMAT_LIST fl={.numFormats=1,.formats=&fmt};assert(!c.ServerFormatList(&c,&fl));
-    assert(rdpsync_transfer_request_list(t,76)==TF_STALE);int64_t receive=rdpsync_transfer_request_list(t,77);assert(receive>offered);assert(!rdpsync_transfer_pump(t)&&last_clip);
+    assert(rdpsync_transfer_request_list(t,76)==TF_STALE);int64_t receive=rdpsync_transfer_request_list(t,77);assert(receive>offered);assert(!rdpsync_transfer_pump(t)&&last_clip&&last_requested_format==TF_FORMAT_ID);
+    remote_text_list.numFormats=2;remote_text_list.formats=remote_text_formats;
+    assert(!c.ServerFormatList(&c,&remote_text_list)&&last_requested_format==TF_FORMAT_ID);
     /* xrdp's descriptor response has dataLen=count*592+4 plus a zero DWORD
      * trailer. The admitted metadata size must exclude that trailer. */
     uint8_t padded[TF_MANIFEST_MAX+12]={0};put16(padded,CB_FORMAT_DATA_RESPONSE);put16(padded+2,CB_RESPONSE_OK);put32(padded+4,(uint32_t)n);memcpy(padded+8,bytes,n);
     RdpTransferIngress ingress={0};assert(rdpsync_transfer_ingress(&ingress,padded,12,CHANNEL_FLAG_FIRST,n+12));
     assert(rdpsync_transfer_admit_incoming(t,padded,12,n+12));
     assert(rdpsync_transfer_ingress(&ingress,padded+12,n,CHANNEL_FLAG_LAST,n+12));
-    CLIPRDR_FORMAT_DATA_RESPONSE descriptor={.common={.msgFlags=CB_RESPONSE_OK,.dataLen=(UINT32)n},.requestedFormatData=bytes};assert(!c.ServerFormatDataResponse(&c,&descriptor));
+    CLIPRDR_FORMAT_DATA_RESPONSE descriptor={.common={.msgFlags=CB_RESPONSE_OK,.dataLen=(UINT32)n},.requestedFormatData=bytes};
+    assert(!c.ServerFormatDataResponse(&c,&descriptor));
     assert(!rdpsync_transfer_manifest(t,receive,parsed,&count)&&count==2);
     assert(rdpsync_transfer_request_chunk(t,receive,0,UINT64_MAX,1)==TF_INVALID);assert(rdpsync_transfer_request_chunk(t,receive,0,0,65537)==TF_INVALID);
     assert(!rdpsync_transfer_request_chunk(t,receive,0,0,4));assert(rdpsync_transfer_request_chunk(t,receive,0,0,4)==TF_BUSY);assert(!rdpsync_transfer_pump(t));
@@ -89,6 +121,10 @@ int main(void){
     assert(!c.ServerFileContentsResponse(&c,&answer));assert(rdpsync_transfer_take_chunk(t,receive,chunk,sizeof(chunk))==TF_INVALID);
     answer.common.msgFlags=CB_RESPONSE_OK;
     assert(!rdpsync_transfer_finish(t,receive));assert(rdpsync_transfer_take_chunk(t,receive,chunk,sizeof(chunk))==TF_STALE);
+    assert(!rdpsync_transfer_pump(t)&&last_requested_format==13);
+    remote_text_response.common.msgFlags=CB_RESPONSE_OK;
+    assert(!c.ServerFormatDataResponse(&c,&remote_text_response));
+    assert(!c.ServerFormatList(&c,&fl));
     int64_t old=rdpsync_transfer_request_list(t,77);assert(old>0);assert(!rdpsync_transfer_pump(t));assert(!rdpsync_transfer_cancel(t,old));assert(rdpsync_transfer_request_list(t,77)==TF_BUSY);
     assert(!c.ServerFormatDataResponse(&c,&descriptor));int64_t fresh=rdpsync_transfer_request_list(t,77);assert(fresh>old);assert(!rdpsync_transfer_cancel(t,fresh));
     /* A deadline before the owner pump must not emit a metadata request. */

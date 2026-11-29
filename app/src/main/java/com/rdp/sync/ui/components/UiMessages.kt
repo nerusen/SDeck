@@ -115,6 +115,12 @@ internal object UiMessages {
     ).sortedByDescending { it.first.length }
 
     fun text(context: Context, value: String): String {
+        when (value) {
+            "Server rejected RemoteApp (Windows Pro requires 'Single app / Alternate Shell' mode instead of RAIL)" ->
+                return context.getString(R.string.status_remote_app_server_rejected)
+            "Server signed out of the session" ->
+                return context.getString(R.string.status_server_signed_out)
+        }
         if (context.resources.configuration.locales[0].language == "zh") return value
         return translateUiMessage(value) { source ->
             val resource = known.firstOrNull { it.first == source }?.second ?: return@translateUiMessage null

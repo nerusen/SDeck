@@ -10,6 +10,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdatomic.h>
@@ -18,6 +19,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <freerdp/freerdp.h>
+#include <freerdp/error.h>
+#include <freerdp/client/rail.h>
 #include <freerdp/settings.h>
 #include <freerdp/constants.h>
 #include <freerdp/input.h>
@@ -125,6 +128,10 @@ struct RdpSession {
     RdpDrive* drive;
     int file_transfer_enabled, text_bridge_enabled, peer_os_major, hw_h264_active, hw_h264_failed;
     int clipboard_sync_enabled, remote_audio_enabled, admin_mode_enabled;
+    int intentional_server_logoff;
+    RailClientContext* rail;
+    pcRailServerHandshake rail_server_handshake;
+    pcRailServerExecuteResult rail_server_execute_result_original;
     RdpTransferIngress transfer_ingress;
     pReceiveChannelData receive_channel_data;
     int gfx_ready, gfx_last_codec;
@@ -150,12 +157,15 @@ struct RdpSession {
     int touch_x[256], touch_y[256], mouse_x, mouse_y;
 };
 static RdpSession* g_session;
-static int64_t g_next_generation;
+static atomic_uint_fast64_t g_sessionGeneration = 0;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 /* Serializes connection replacement without holding g_lock while joining. */
 static pthread_mutex_t g_lifecycle_lock = PTHREAD_MUTEX_INITIALIZER;
 static char g_startup_error[1024];
 static char g_runtime_home[PATH_MAX], g_runtime_cache[PATH_MAX];
+static UINT rail_server_handshake(RailClientContext* rail, const RAIL_HANDSHAKE_ORDER* handshake);
+static UINT rail_server_execute_result(RailClientContext* rail,
+                                       const RAIL_EXEC_RESULT_ORDER* result);
 
 #include "rdpsync_sharedspace_jni.inc"
 
@@ -676,6 +686,17 @@ static void channel_connected(void* context, const ChannelConnectedEventArgs* ev
         }
     } else if (strcmp(event->name, CLIPRDR_SVC_CHANNEL_NAME) == 0) {
         rdpsync_transfer_attach(s->transfer, event->pInterface);
+    } else if (strcmp(event->name, RAIL_SVC_CHANNEL_NAME) == 0 &&
+               strcmp(s->launch_mode, "REMOTE_APP") == 0) {
+        s->rail = event->pInterface;
+        if (s->rail) {
+            s->rail->custom = s;
+            s->rail_server_handshake = s->rail->ServerHandshake;
+            s->rail_server_execute_result_original = s->rail->ServerExecuteResult;
+            s->rail->ServerHandshake = rail_server_handshake;
+            s->rail->ServerExecuteResult = rail_server_execute_result;
+        }
+        freerdp_client_OnChannelConnectedEventHandler(context, event);
     } else freerdp_client_OnChannelConnectedEventHandler(context, event);
     if (strcmp(event->name, DISP_DVC_CHANNEL_NAME) == 0) {
         s->disp = event->pInterface;
@@ -705,6 +726,17 @@ static void channel_disconnected(void* context, const ChannelDisconnectedEventAr
     }
     if (strcmp(event->name, RDPGFX_DVC_CHANNEL_NAME) == 0) gfx_detach(s, event->pInterface);
     else if (strcmp(event->name, CLIPRDR_SVC_CHANNEL_NAME) == 0) rdpsync_transfer_detach(s->transfer, event->pInterface);
+    else if (strcmp(event->name, RAIL_SVC_CHANNEL_NAME) == 0 && s->rail == event->pInterface) {
+        if (s->rail) {
+            s->rail->custom = NULL;
+            s->rail->ServerHandshake = s->rail_server_handshake;
+            s->rail->ServerExecuteResult = s->rail_server_execute_result_original;
+        }
+        s->rail = NULL;
+        s->rail_server_handshake = NULL;
+        s->rail_server_execute_result_original = NULL;
+        freerdp_client_OnChannelDisconnectedEventHandler(context, event);
+    }
     else freerdp_client_OnChannelDisconnectedEventHandler(context, event);
     pthread_mutex_unlock(&s->channel_mutex);
 }
@@ -754,20 +786,114 @@ static BOOL receive_channel_data(freerdp* instance, UINT16 id, const BYTE* data,
     }
     return s && s->receive_channel_data && s->receive_channel_data(instance, id, data, size, flags, total);
 }
+static UINT rail_server_handshake(RailClientContext* rail, const RAIL_HANDSHAKE_ORDER* handshake) {
+    RdpSession* s = rail ? rail->custom : NULL;
+    if (!s || !handshake || !rail->ClientHandshake || !rail->ClientSystemParam ||
+        !rail->ClientExecute)
+        return ERROR_INVALID_PARAMETER;
+    if (s->rail_server_handshake) {
+        const UINT rc = s->rail_server_handshake(rail, handshake);
+        if (rc != CHANNEL_RC_OK) return rc;
+    }
+    RAIL_SYSPARAM_ORDER system = {0};
+    system.params = SPI_MASK_SET_DRAG_FULL_WINDOWS | SPI_MASK_SET_KEYBOARD_CUES |
+        SPI_MASK_SET_KEYBOARD_PREF | SPI_MASK_SET_MOUSE_BUTTON_SWAP;
+    system.dragFullWindows = TRUE;
+    system.keyboardCues = TRUE;
+    system.keyboardPref = TRUE;
+    system.mouseButtonSwap = FALSE;
+    UINT rc = rail->ClientSystemParam(rail, &system);
+    if (rc != CHANNEL_RC_OK) return rc;
+    const RAIL_EXEC_ORDER execute = {
+        .flags = TS_RAIL_EXEC_FLAG_EXPAND_ARGUMENTS |
+            TS_RAIL_EXEC_FLAG_EXPAND_WORKINGDIRECTORY,
+        .RemoteApplicationProgram = s->remote_app_program,
+        .RemoteApplicationWorkingDir = s->remote_app_workdir,
+        .RemoteApplicationArguments = s->remote_app_args
+    };
+    rc = rail->ClientExecute(rail, &execute);
+    if (rc != CHANNEL_RC_OK) {
+        s_error(s, "RemoteApp launch request could not be sent");
+        atomic_store(&s->terminating, 1);
+        SetEvent(s->wake_event);
+    } else {
+        s_diag(s, "remote-app=execute-request-sent");
+    }
+    return rc;
+}
+static UINT rail_server_execute_result(RailClientContext* rail,
+                                       const RAIL_EXEC_RESULT_ORDER* result) {
+    RdpSession* s = rail ? rail->custom : NULL;
+    if (!s || !result) return ERROR_INVALID_PARAMETER;
+    const UINT original_rc = s->rail_server_execute_result_original
+        ? s->rail_server_execute_result_original(rail, result) : CHANNEL_RC_OK;
+    if (result->execResult == RAIL_EXEC_S_OK) {
+        if (original_rc != CHANNEL_RC_OK) return original_rc;
+        s_diag(s, "remote-app=execute-result-ok");
+        return CHANNEL_RC_OK;
+    }
+    char diagnostic[96];
+    snprintf(diagnostic, sizeof(diagnostic), "remote-app=server-rejected-exec-result-%u-raw-0x%08x",
+        (unsigned)result->execResult, (unsigned)result->rawResult);
+    s_diag(s, diagnostic);
+    s_error(s, "Server rejected RemoteApp (Windows Pro requires 'Single app / Alternate Shell' mode instead of RAIL)");
+    atomic_store(&s->terminating, 1);
+    if (s->wake_event) SetEvent(s->wake_event);
+    return CHANNEL_RC_OK;
+}
 static BOOL pre_connect(freerdp* instance) {
     RdpSession* s = s_from_ctx(instance->context);
     rdpSettings* settings = instance->context->settings;
     if (s) {
         s_diag(s, "connection=pre-connect");
         if (strcmp(s->launch_mode, "ALTERNATE_SHELL") == 0 && s->remote_app_program[0]) {
-            (void)freerdp_settings_set_string(settings, FreeRDP_AlternateShell, s->remote_app_program);
-            if (s->remote_app_workdir[0]) (void)freerdp_settings_set_string(settings, FreeRDP_ShellWorkingDirectory, s->remote_app_workdir);
+            char wrapped_shell[4096];
+            char unquoted_program[1024];
+            const char* program = s->remote_app_program;
+            const size_t program_length = strlen(program);
+            if (program_length >= 2 && program[0] == '"' && program[program_length - 1] == '"') {
+                memcpy(unquoted_program, program + 1, program_length - 2);
+                unquoted_program[program_length - 2] = '\0';
+                program = unquoted_program;
+            }
+            const int is_code_alias = !strcasecmp(program, "code") || !strcasecmp(program, "vscode");
+            const int is_cmd = (!strncasecmp(program, "cmd.exe", 7) &&
+                    (program[7] == '\0' || program[7] == ' ' || program[7] == '\t')) ||
+                (!strncasecmp(program, "cmd", 3) &&
+                    (program[3] == '\0' || program[3] == ' ' || program[3] == '\t'));
+            int shell_length;
+            if (is_cmd) {
+                shell_length = snprintf(wrapped_shell, sizeof(wrapped_shell), "%s%s%s",
+                    program, s->remote_app_args[0] ? " " : "", s->remote_app_args);
+            } else {
+                const char* args = s->remote_app_args;
+                char default_args[2048];
+                if (is_code_alias && !args[0]) args = "--new-window";
+                else if (is_code_alias) {
+                    const int args_length = snprintf(default_args, sizeof(default_args), "--new-window %s", args);
+                    if (args_length < 0 || (size_t)args_length >= sizeof(default_args)) return FALSE;
+                    args = default_args;
+                }
+                shell_length = snprintf(wrapped_shell, sizeof(wrapped_shell),
+                    "cmd.exe /c start \"\" /wait \"%s\"%s%s",
+                    is_code_alias ? "code" : program, args[0] ? " " : "", args);
+            }
+            if (shell_length < 0 || (size_t)shell_length >= sizeof(wrapped_shell)) return FALSE;
+            if (!freerdp_settings_set_string(settings, FreeRDP_AlternateShell, wrapped_shell))
+                return FALSE;
+            if (s->remote_app_workdir[0] &&
+                !freerdp_settings_set_string(settings, FreeRDP_ShellWorkingDirectory, s->remote_app_workdir))
+                return FALSE;
         } else if (strcmp(s->launch_mode, "REMOTE_APP") == 0 && s->remote_app_program[0]) {
-            (void)freerdp_settings_set_bool(settings, FreeRDP_RemoteApplicationMode, TRUE);
-            (void)freerdp_settings_set_string(settings, FreeRDP_RemoteApplicationProgram, s->remote_app_program);
-            if (s->remote_app_args[0]) (void)freerdp_settings_set_string(settings, FreeRDP_RemoteApplicationCmdLine, s->remote_app_args);
-            (void)freerdp_settings_set_bool(settings, FreeRDP_RemoteApplicationExpandCmdLine, TRUE);
-            (void)freerdp_settings_set_bool(settings, FreeRDP_RemoteApplicationExpandWorkingDir, TRUE);
+            if (!freerdp_settings_set_bool(settings, FreeRDP_RemoteApplicationMode, TRUE) ||
+                !freerdp_settings_set_string(settings, FreeRDP_RemoteApplicationProgram, s->remote_app_program) ||
+                (s->remote_app_args[0] &&
+                 !freerdp_settings_set_string(settings, FreeRDP_RemoteApplicationCmdLine, s->remote_app_args)) ||
+                (s->remote_app_workdir[0] &&
+                 !freerdp_settings_set_string(settings, FreeRDP_RemoteApplicationWorkingDir, s->remote_app_workdir)) ||
+                !freerdp_settings_set_bool(settings, FreeRDP_RemoteApplicationExpandCmdLine, TRUE) ||
+                !freerdp_settings_set_bool(settings, FreeRDP_RemoteApplicationExpandWorkingDir, TRUE))
+                return FALSE;
         }
         if (!freerdp_settings_set_uint32(settings, FreeRDP_ColorPointerCacheSize, 128) ||
             !freerdp_settings_set_uint32(settings, FreeRDP_PointerCacheSize, 128) ||
@@ -1042,6 +1168,7 @@ static void configure_performance_profile(RdpSession* session, rdpSettings* sett
     (void)freerdp_settings_set_uint32(settings, FreeRDP_TcpKeepAliveRetries, 5);
     (void)freerdp_settings_set_bool(settings, FreeRDP_AutoReconnectionEnabled, TRUE);
     (void)freerdp_settings_set_uint32(settings, FreeRDP_AutoReconnectMaxRetries, 5);
+    (void)freerdp_settings_set_uint32(settings, FreeRDP_TcpConnectTimeout, 15000);
     const int want_hw = atomic_exchange(&g_next_hw_h264, 0);
     if (compatibility) {
         if (session) session->hw_h264_active = 0;
@@ -1060,25 +1187,28 @@ static void configure_performance_profile(RdpSession* session, rdpSettings* sett
         if (session) session->hw_h264_active = 0;
     }
 }
-static UINT32 expected_clipboard_feature_mask(BOOL file_enabled, BOOL text_bridge_enabled) {
+static UINT32 expected_clipboard_feature_mask(BOOL file_enabled, BOOL text_bridge_enabled,
+                                              BOOL clipboard_sync_enabled) {
     UINT32 mask = 0;
     if (file_enabled) {
         mask |= CLIPRDR_FLAG_LOCAL_TO_REMOTE_FILES | CLIPRDR_FLAG_REMOTE_TO_LOCAL_FILES;
     }
     if (text_bridge_enabled) {
-        /* Strictly outbound local-to-remote CF_UNICODETEXT only; remote text is never pulled. */
         mask |= CLIPRDR_FLAG_LOCAL_TO_REMOTE;
     }
+    if (clipboard_sync_enabled)
+        mask |= CLIPRDR_FLAG_LOCAL_TO_REMOTE | CLIPRDR_FLAG_REMOTE_TO_LOCAL;
     return mask;
 }
-static BOOL configure_clipboard_profile(rdpSettings* settings, BOOL file_enabled, BOOL text_bridge_enabled) {
-    const BOOL redirect = (file_enabled || text_bridge_enabled) ? TRUE : FALSE;
+static BOOL configure_clipboard_profile(rdpSettings* settings, BOOL file_enabled, BOOL text_bridge_enabled,
+                                        BOOL clipboard_sync_enabled) {
+    const BOOL redirect = (file_enabled || text_bridge_enabled || clipboard_sync_enabled) ? TRUE : FALSE;
     return freerdp_settings_set_bool(settings, FreeRDP_RedirectClipboard, redirect) &&
         freerdp_settings_set_uint32(settings, FreeRDP_ClipboardFeatureMask,
-            expected_clipboard_feature_mask(file_enabled, text_bridge_enabled));
+            expected_clipboard_feature_mask(file_enabled, text_bridge_enabled, clipboard_sync_enabled));
 }
 static BOOL configure_transfer_profile(rdpSettings* settings, BOOL enabled) {
-    return configure_clipboard_profile(settings, enabled, FALSE);
+    return configure_clipboard_profile(settings, enabled, FALSE, FALSE);
 }
 static BOOL load_session_channels(freerdp* instance) {
     RdpSession* drive_owner = s_from_ctx(instance->context);
@@ -1088,10 +1218,11 @@ static BOOL load_session_channels(freerdp* instance) {
     RdpSession* owner = s_from_ctx(instance->context);
     const BOOL file_enabled = owner && owner->file_transfer_enabled;
     const BOOL text_enabled = owner && owner->text_bridge_enabled;
-    const BOOL transfer_enabled = (file_enabled || text_enabled) ? TRUE : FALSE;
+    const BOOL clipboard_sync_enabled = owner && owner->clipboard_sync_enabled;
+    const BOOL transfer_enabled = (file_enabled || text_enabled || clipboard_sync_enabled) ? TRUE : FALSE;
     if (freerdp_settings_get_bool(settings, FreeRDP_RedirectClipboard) != transfer_enabled ||
         freerdp_settings_get_uint32(settings, FreeRDP_ClipboardFeatureMask) !=
-            expected_clipboard_feature_mask(file_enabled, text_enabled)) {
+            expected_clipboard_feature_mask(file_enabled, text_enabled, clipboard_sync_enabled)) {
         LOGE("Channel loading unexpectedly changed clipboard policy");
         return FALSE;
     }

@@ -2,8 +2,10 @@ package com.rdp.sync.ui.screens
 
 import com.rdp.sync.R
 import com.rdp.sync.RdpSyncApplication
+import com.rdp.sync.MainActivity
 import com.rdp.sync.ui.components.UiMessages
 import android.os.Build
+import android.os.SystemClock
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -239,6 +241,8 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     var status by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf(context.getString(R.string.measuring_screen)) }
     var isConnected by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf(false) }
     var connecting by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf(true) }
+    var pipDesktopWidth by remember(device.id) { mutableIntStateOf(device.width.coerceIn(100, 7680)) }
+    var pipDesktopHeight by remember(device.id) { mutableIntStateOf(device.height.coerceIn(100, 7680)) }
     var viewportSize by remember(device.id) { mutableStateOf(IntSize.Zero) }
     var inputWarning by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf("") }
     var displaySummary by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf("") }
@@ -251,6 +255,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     var diagnostics by remember { mutableStateOf("") }
     var showReconnect by remember { mutableStateOf(false) }
     var showDisconnectConfirmDialog by remember { mutableStateOf(false) }
+    var userRequestedDisconnect by remember(endpoint) { mutableStateOf(false) }
     val sessionStartedAt = remember(device.id) { System.currentTimeMillis() }
     val baselineRx = remember(device.id) { TrafficStats.getUidRxBytes(Process.myUid()).coerceAtLeast(0) }
     val baselineTx = remember(device.id) { TrafficStats.getUidTxBytes(Process.myUid()).coerceAtLeast(0) }
@@ -261,6 +266,18 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     var desktopView by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf<RdpDesktopView?>(null) }
     var transferController by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf<TransferController?>(null) }
     var transferSetupError by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf("") }
+    LaunchedEffect(activity, isConnected, pipDesktopWidth, pipDesktopHeight, showDisconnectConfirmDialog) {
+        (activity as? MainActivity)?.updateRdpSessionPipState(
+            isConnected, pipDesktopWidth, pipDesktopHeight, showDisconnectConfirmDialog
+        )
+    }
+    DisposableEffect(activity) {
+        onDispose {
+            (activity as? MainActivity)?.updateRdpSessionPipState(
+                false, pipDesktopWidth, pipDesktopHeight, false
+            )
+        }
+    }
     LaunchedEffect(isInPictureInPicture) {
         if (isInPictureInPicture) {
             imeVisible = false
@@ -376,6 +393,8 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 val connectionDomain = device.domain
                 val initialHardwareDecode = latestSettings.hardwareDecode
                 var previouslyConnected = false
+                var initialFastReconnectAttempted = false
+                val initialConnectStartedAt = SystemClock.elapsedRealtime()
                 suspend fun connect(touch: Boolean, compatibility: Boolean, hwDecode: Boolean = initialHardwareDecode) = withContext(Dispatchers.IO) {
                     attemptDriveGrant.connect { grantedMode ->
                         val connected = RdpConnector.connectDevice(
@@ -402,10 +421,15 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 }
                 if (!connect(true, false, initialHardwareDecode)) {
                     status = withContext(Dispatchers.IO) { RdpConnector.getStatus() }
-                    // Task 1: Automatic first-attempt retry on transient connect error 0x00020006
-                    if (status.contains("0x00020006", ignoreCase = true) && !previouslyConnected) {
+                    val transientInitialDrop = status.contains("0x00020006", ignoreCase = true) ||
+                        status.contains("0x00000005", ignoreCase = true)
+                    if (transientInitialDrop && !initialFastReconnectAttempted &&
+                        SystemClock.elapsedRealtime() - initialConnectStartedAt <= 4_000 &&
+                        !userRequestedDisconnect) {
+                        initialFastReconnectAttempted = true
                         status = context.getString(R.string.connecting_size, size.width, size.height)
-                        delay(600)
+                        connecting = true
+                        delay(400)
                         if (!connect(true, false, initialHardwareDecode)) {
                             status = withContext(Dispatchers.IO) { RdpConnector.getStatus() }
                             connecting = false
@@ -426,6 +450,13 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                     if (input.failedTextSends > 0) inputWarning = context.getString(R.string.text_interrupted)
                     isConnected = snapshot.second
                     sharedDriveState = withContext(Dispatchers.IO) { RdpConnector.sharedDriveState() }
+                    if (isConnected) {
+                        val dimensions = withContext(Dispatchers.IO) {
+                            RdpConnector.getWidth() to RdpConnector.getHeight()
+                        }
+                        pipDesktopWidth = dimensions.first.coerceIn(100, 7680)
+                        pipDesktopHeight = dimensions.second.coerceIn(100, 7680)
+                    }
                     val challenge = snapshot.third
                     if (challenge != null) {
                         connecting = false
@@ -482,10 +513,28 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                     } else {
                         transferController?.close()
                         transferController = null
+                        val transientInitialDrop = status.contains("0x00020006", ignoreCase = true) ||
+                            status.contains("0x00000005", ignoreCase = true)
+                        if (transientInitialDrop && !initialFastReconnectAttempted && !userRequestedDisconnect &&
+                            SystemClock.elapsedRealtime() - initialConnectStartedAt <= 4_000) {
+                            initialFastReconnectAttempted = true
+                            connecting = true
+                            status = context.getString(R.string.connecting_size, size.width, size.height)
+                            delay(400)
+                            if (isActive && !userRequestedDisconnect &&
+                                !connect(true, false, initialHardwareDecode)) {
+                                status = withContext(Dispatchers.IO) { RdpConnector.getStatus() }
+                                connecting = false
+                            }
+                            continue
+                        }
                         if (previouslyConnected || status.contains("失败")) {
                             connecting = false
                             // Trigger auto-reconnect on unexpected drop (network switch, etc.)
-                            if (previouslyConnected && !isConnected && autoReconnectAttempts < 3 && autoReconnectCountdown < 0) {
+                            val intentionalDisconnect = status.contains("Server signed out of the session") ||
+                                status.contains("Server rejected RemoteApp")
+                            if (previouslyConnected && !isConnected && !intentionalDisconnect &&
+                                !userRequestedDisconnect && autoReconnectAttempts < 3 && autoReconnectCountdown < 0) {
                                 autoReconnectCountdown = 3
                             }
                         }
@@ -538,6 +587,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     DisposableEffect(input, trustGuard, attemptDriveGrant) { onDispose { attemptDriveGrant.requestRevocation(); trustGuard.invalidate(); input.shutdown() } }
 
     fun reconnect() {
+        userRequestedDisconnect = false
         transferController?.close()
         transferController = null
         trustGuard.invalidate()
@@ -599,6 +649,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     }
 
     fun exitSession() {
+        userRequestedDisconnect = true
         desktopView?.getCurrentFrameBitmap()?.let { frame ->
             SessionPreviewStore.saveSessionSnapshot(context, device.id, frame)
         }
@@ -646,17 +697,10 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
             showPipPermissionDialog = true
             return
         }
-        val desktopWidth = device.width.coerceAtLeast(1)
-        val desktopHeight = device.height.coerceAtLeast(1)
-        val aspectRatio = desktopWidth.toDouble() / desktopHeight
-        val pipRatio = when {
-            aspectRatio > 2.39 -> Rational(239, 100)
-            aspectRatio < 1 / 2.39 -> Rational(100, 239)
-            else -> Rational(desktopWidth, desktopHeight)
-        }
-        val params = PictureInPictureParams.Builder()
-            .setAspectRatio(pipRatio)
-            .build()
+        val params = (activity as? MainActivity)?.buildPictureInPictureParams()
+            ?: PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(pipDesktopWidth.coerceIn(100, 7680), pipDesktopHeight.coerceIn(100, 7680)))
+                .build()
         activity?.enterPictureInPictureMode(params)
     }
     fun revokeSharedDrive() {

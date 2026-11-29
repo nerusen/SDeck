@@ -111,8 +111,6 @@ object RdpConnector {
         private set
     private val clipboardLock = Any()
     @Volatile private var bufferedAndroidClipboard = ""
-    @Volatile private var lastLocalClipboardHash = 0
-    @Volatile private var lastRemoteClipboardHash = 0
     @Volatile private var lastSyncedClipboardText = ""
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -267,7 +265,10 @@ object RdpConnector {
                 lastSampleFrames = 0; lastSampleCopyNanos = 0; lastSampleDrawNanos = 0
             }
             compatMode = compatibilityMode
-            clipboardSyncEnabled = clipboardSync
+            clipboardSyncEnabled = clipboardSync && !compatibilityMode
+            synchronized(clipboardLock) {
+                lastSyncedClipboardText = ""
+            }
             rdpeiConnected = false
             rdpeiDisabled = !enableTouchInput
             touchFailedCode = 0
@@ -507,19 +508,15 @@ object RdpConnector {
         return if (down == 0 && up == 0) 0 else -1
     }
 
-    private fun clipboardHash(text: String): Int = text.fold(0) { hash, ch -> (hash * 31) + ch.code }
-
     fun bufferAndroidClipboardText(text: String): Int {
         val trimmed = text
-        if (trimmed.isEmpty()) return 0
-        synchronized(clipboardLock) {
-            if (trimmed == lastSyncedClipboardText) return@synchronized 0
+        val changed = synchronized(clipboardLock) {
+            if (trimmed == lastSyncedClipboardText) return@synchronized false
             lastSyncedClipboardText = trimmed
             bufferedAndroidClipboard = trimmed
-            val hash = clipboardHash(trimmed)
-            if (hash == lastLocalClipboardHash || hash == lastRemoteClipboardHash) return@synchronized 0
-            lastLocalClipboardHash = hash
+            true
         }
+        if (!changed) return 0
         return if (clipboardSyncEnabled) safeNative("sendClipboardText", -1) { nativeSendClipboardText(trimmed) } else 0
     }
 
@@ -538,19 +535,16 @@ object RdpConnector {
 
     @JvmStatic
     fun onRemoteClipboardText(text: String) {
-        if (text.isEmpty()) return
-        val hash = clipboardHash(text)
         synchronized(clipboardLock) {
-            // Always publish the newest text. Equality only prevents the Phone->RDP echo.
-            lastRemoteClipboardHash = hash
-            lastLocalClipboardHash = hash
+            // Track the current clipboard value, not every prior remote hash: copying
+            // this text again after another value must be allowed to sync back.
             lastSyncedClipboardText = text
             bufferedAndroidClipboard = text
         }
         val context = appContext ?: return
         mainHandler.post {
             val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return@post
-            manager.setPrimaryClip(ClipData.newPlainText("SDeck remote clipboard", text))
+            manager.setPrimaryClip(ClipData.newPlainText("SDeck RDP", text))
         }
     }
 

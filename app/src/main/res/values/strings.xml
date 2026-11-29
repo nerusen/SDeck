@@ -97,6 +97,8 @@ RDP passwords are not sent and the legacy cloud file is untouched. Import preser
     <string name="connect_missing_password">This profile has no password. Edit the connection and enter one before connecting.</string>
     <string name="connect_locked_password">The saved credentials cannot be decrypted. Edit this connection and re-enter the password.</string>
     <string name="connect_invalid_endpoint">The address or server name is invalid. The certificate cannot be verified safely.</string>
+    <string name="status_remote_app_server_rejected">Server rejected RemoteApp (Windows Pro requires 'Single app / Alternate Shell' mode instead of RAIL)</string>
+    <string name="status_server_signed_out">Server signed out of the session</string>
     <string name="connecting_size">Connecting (%1$d × %2$d)…</string>
     <string name="input_busy">Input was busy. Held keys have been safely released; please try again.</string>
     <string name="text_interrupted">Text input was interrupted and may be incomplete. Check the remote text before retrying.</string>
