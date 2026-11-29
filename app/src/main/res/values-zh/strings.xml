@@ -337,4 +337,16 @@
     <string name="swap_mouse_buttons">交换鼠标按钮</string>
     <string name="duplicate_connection">复制连接</string>
     <string name="connect_missing_permissions">缺少权限：%1$s。请在设置中启用这些权限以使用这些重定向。</string>
+    <string name="session_running_notification">远程桌面会话正在运行</string>
+    <string name="touch_actions">触控操作</string>
+    <string name="two_finger_tap_action">双指轻点操作</string>
+    <string name="two_finger_right_click">右键点击</string>
+    <string name="two_finger_keyboard">显示安卓键盘</string>
+    <string name="custom_transfer_folder">自定义 RDP 传输文件夹</string>
+    <string name="change_folder">更改文件夹</string>
+    <string name="share_to_rdp_title">传输到 RDP</string>
+    <string name="selected_files_count">已选择 %1$d 个文件</string>
+    <string name="transfer_to_folder">传输到文件夹</string>
+    <string name="open_active_session">打开当前会话</string>
+    <string name="share_transfer_complete">已传输 %1$d 个文件到 Windows 驱动器 SDeckTransfer</string>
 </resources>

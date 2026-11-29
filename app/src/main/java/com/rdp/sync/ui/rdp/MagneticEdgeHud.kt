@@ -45,6 +45,8 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.rdp.sync.R
+import com.rdp.sync.data.AppSettings
+import com.rdp.sync.data.AppSettingsStore
 import com.rdp.sync.network.RdpInputDispatcher
 import com.rdp.sync.ui.designsystem.theme.SDeckTheme
 import kotlinx.coroutines.delay
@@ -154,6 +156,8 @@ internal fun MagneticEdgeHud(
     onRotateScreen: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val settingsStore = remember(context) { AppSettingsStore(context.applicationContext) }
+    val settings by settingsStore.settings.collectAsState(initial = AppSettings())
     val colors = SDeckTheme.colors
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
@@ -434,6 +438,35 @@ internal fun MagneticEdgeHud(
                             HudKeyChip("Ctrl+V", enabled = connected) { expanded = false; input.enqueueShortcut(0x1D, 0x2F) }
                             HudKeyChip("Ctrl+Shift+V", enabled = connected) { expanded = false; input.enqueueShortcut(0x1D, 0x2A, 0x2F) }
                             HudKeyChip("Ctrl+Alt+Del", enabled = connected) { expanded = false; input.enqueueShortcut(0x1D, 0x38, 0xE053) }
+                            HudKeyChip("Task Manager", enabled = connected) { expanded = false; input.enqueueShortcut(0x1D, 0x2A, 0x01) }
+                            HudKeyChip("Run", enabled = connected) { expanded = false; input.enqueueShortcut(0xE05B, 0x13) }
+                            HudKeyChip("Zoom In", enabled = connected) { expanded = false; input.enqueueShortcut(0x1D, 0x0D) }
+                            HudKeyChip("Zoom Out", enabled = connected) { expanded = false; input.enqueueShortcut(0x1D, 0x0C) }
+                            HudKeyChip("Refresh", enabled = connected) { expanded = false; input.enqueueShortcut(0x1D, 0x13) }
+                        }
+
+                        HorizontalDivider(color = colors.border)
+
+                        Text(
+                            text = context.getString(R.string.two_finger_tap_action),
+                            style = SDeckType.labelSmall.copy(color = colors.textSecondary)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            HudLatchChip(
+                                context.getString(R.string.two_finger_right_click),
+                                active = settings.twoFingerTapAction == "RIGHT_CLICK"
+                            ) {
+                                scope.launch { settingsStore.updateTwoFingerTapAction("RIGHT_CLICK") }
+                            }
+                            HudLatchChip(
+                                context.getString(R.string.two_finger_keyboard),
+                                active = settings.twoFingerTapAction == "KEYBOARD"
+                            ) {
+                                scope.launch { settingsStore.updateTwoFingerTapAction("KEYBOARD") }
+                            }
                         }
 
                         HorizontalDivider(color = colors.border)

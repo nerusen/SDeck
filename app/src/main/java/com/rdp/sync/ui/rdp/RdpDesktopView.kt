@@ -39,7 +39,8 @@ class RdpDesktopView(
     context: Context,
     private val input: RdpInputDispatcher,
     private val modifierState: ModifierState,
-    private val onSoftKeyboardVisibilityChanged: (Boolean) -> Unit = {}
+    private val onSoftKeyboardVisibilityChanged: (Boolean) -> Unit = {},
+    private var twoFingerTapAction: String = "RIGHT_CLICK"
 ) : View(context), Choreographer.FrameCallback {
     data class ImeDiagnostic(
         val connection: Long,
@@ -157,6 +158,10 @@ class RdpDesktopView(
         pointerMode = enabled
         contentDescription = if (enabled) "远程桌面，触控板模式" else "远程桌面，直接触摸模式"
         invalidate()
+    }
+
+    fun setTwoFingerTapAction(action: String) {
+        twoFingerTapAction = if (action == "KEYBOARD") "KEYBOARD" else "RIGHT_CLICK"
     }
 
     fun resetZoom() {
@@ -467,18 +472,22 @@ class RdpDesktopView(
             MotionEvent.ACTION_POINTER_UP -> {
                 if (twoFingerTapCandidate && event.eventTime - twoFingerDownTime < 260L) {
                     twoFingerTapCandidate = false
-                    if (pointerMode) {
-                        triggerTapRipple(
-                            viewport.left + cursorX * viewport.scale,
-                            viewport.top + cursorY * viewport.scale
-                        )
-                        input.enqueuePointerClick(cursorX.toInt(), cursorY.toInt(), 2)
+                    if (twoFingerTapAction == "KEYBOARD") {
+                        showKeyboard()
                     } else {
-                        val remote = viewport.toRemote(previousCenterX, previousCenterY, clamp = true)
-                        if (remote != null) {
-                            lastInputTarget = remote
-                            triggerTapRipple(previousCenterX, previousCenterY)
-                            input.enqueuePointerClick(remote.x.toInt(), remote.y.toInt(), 2)
+                        if (pointerMode) {
+                            triggerTapRipple(
+                                viewport.left + cursorX * viewport.scale,
+                                viewport.top + cursorY * viewport.scale
+                            )
+                            input.enqueuePointerClick(cursorX.toInt(), cursorY.toInt(), 2)
+                        } else {
+                            val remote = viewport.toRemote(previousCenterX, previousCenterY, clamp = true)
+                            if (remote != null) {
+                                lastInputTarget = remote
+                                triggerTapRipple(previousCenterX, previousCenterY)
+                                input.enqueuePointerClick(remote.x.toInt(), remote.y.toInt(), 2)
+                            }
                         }
                     }
                 }

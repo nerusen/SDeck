@@ -352,7 +352,10 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                             clipboardSync = device.clipboardSync,
                             remoteAudio = device.remoteAudio,
                             adminMode = device.adminMode,
-                            scalingPercent = profileDisplay.scalingPercent
+                            scalingPercent = profileDisplay.scalingPercent,
+                            customTransferFolderPath = appSettings.customTransferFolderPath.ifBlank {
+                                context.getExternalFilesDir("SDeckTransfer")?.absolutePath.orEmpty()
+                            }
                         )
                         connected to RdpConnector.sessionGeneration()
                     }
@@ -626,9 +629,14 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                         }.also { view ->
                             desktopView = view
                             view.setPointerMode(pointerMode)
+                            view.setTwoFingerTapAction(appSettings.twoFingerTapAction)
                             view.setLogicalViewport(viewportSize.width, viewportSize.height)
                         } },
-                        update = { it.setPointerMode(pointerMode); it.setLogicalViewport(viewportSize.width, viewportSize.height) },
+                        update = {
+                            it.setPointerMode(pointerMode)
+                            it.setTwoFingerTapAction(appSettings.twoFingerTapAction)
+                            it.setLogicalViewport(viewportSize.width, viewportSize.height)
+                        },
                         modifier = Modifier.fillMaxSize()
                     )
                 } else Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {

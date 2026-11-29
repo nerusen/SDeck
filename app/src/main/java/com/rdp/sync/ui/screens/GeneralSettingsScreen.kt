@@ -34,11 +34,16 @@ import com.rdp.sync.data.AppThemeMode
 import com.rdp.sync.ui.designsystem.components.SectionHeader
 import com.rdp.sync.ui.designsystem.components.SDeckIconButton
 import com.rdp.sync.ui.designsystem.components.SDeckToggleRow
+import com.rdp.sync.ui.designsystem.components.SDeckButton
+import com.rdp.sync.ui.designsystem.components.SDeckButtonVariant
 import com.rdp.sync.ui.designsystem.theme.SDeckTheme
 import com.rdp.sync.ui.designsystem.tokens.SDeckShape
 import com.rdp.sync.ui.designsystem.tokens.SDeckSpace
 import com.rdp.sync.ui.designsystem.tokens.SDeckType
 import kotlinx.coroutines.launch
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.content.Intent
 
 @Composable
 fun GeneralSettingsScreen(onBack: () -> Unit) {
@@ -47,6 +52,24 @@ fun GeneralSettingsScreen(onBack: () -> Unit) {
     val settings by store.settings.collectAsState(initial = com.rdp.sync.data.AppSettings())
     val scope = rememberCoroutineScope()
     val c = SDeckTheme.colors
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            try {
+                context.contentResolver.takePersistableUriPermission(uri, flags)
+            } catch (_: Exception) {}
+            val segments = uri.pathSegments
+            val encoded = segments.lastOrNull().orEmpty()
+            val nativePath = when {
+                encoded.startsWith("primary:", ignoreCase = true) ->
+                    "/storage/emulated/0/" + encoded.substringAfter("primary:")
+                encoded.isNotBlank() ->
+                    "/storage/emulated/0/" + encoded.substringAfter(":", encoded)
+                else -> context.getExternalFilesDir("SDeckTransfer")?.absolutePath.orEmpty()
+            }
+            scope.launch { store.updateCustomTransferFolder(uri.toString(), nativePath) }
+        }
+    }
     
     Box(
         Modifier
@@ -90,6 +113,59 @@ fun GeneralSettingsScreen(onBack: () -> Unit) {
                     ),
                 verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16)
             ) {
+                Box(
+                    Modifier
+                        .clip(SDeckShape.card)
+                        .background(c.surface)
+                        .border(SDeckShape.hairline, c.border, SDeckShape.card)
+                ) {
+                    Column(
+                        Modifier.padding(SDeckSpace.s16),
+                        verticalArrangement = Arrangement.spacedBy(SDeckSpace.s12)
+                    ) {
+                        SectionHeader(stringResource(R.string.touch_actions))
+                        Text(
+                            stringResource(R.string.two_finger_tap_action),
+                            style = SDeckType.body.copy(color = c.textPrimary)
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            Box(
+                                Modifier.weight(1f).clip(SDeckShape.card)
+                                    .border(
+                                        width = if (settings.twoFingerTapAction == "RIGHT_CLICK") 2.dp else SDeckShape.hairline,
+                                        color = if (settings.twoFingerTapAction == "RIGHT_CLICK") c.accentPrimary else c.border,
+                                        shape = SDeckShape.card
+                                    )
+                                    .clickable { scope.launch { store.updateTwoFingerTapAction("RIGHT_CLICK") } }
+                                    .padding(SDeckSpace.s12)
+                            ) { Text(stringResource(R.string.two_finger_right_click), style = SDeckType.secondary.copy(color = c.textPrimary)) }
+                            Box(
+                                Modifier.weight(1f).clip(SDeckShape.card)
+                                    .border(
+                                        width = if (settings.twoFingerTapAction == "KEYBOARD") 2.dp else SDeckShape.hairline,
+                                        color = if (settings.twoFingerTapAction == "KEYBOARD") c.accentPrimary else c.border,
+                                        shape = SDeckShape.card
+                                    )
+                                    .clickable { scope.launch { store.updateTwoFingerTapAction("KEYBOARD") } }
+                                    .padding(SDeckSpace.s12)
+                            ) { Text(stringResource(R.string.two_finger_keyboard), style = SDeckType.secondary.copy(color = c.textPrimary)) }
+                        }
+
+                        SectionHeader(stringResource(R.string.custom_transfer_folder))
+                        Text(
+                            settings.customTransferFolderPath.ifBlank {
+                                context.getExternalFilesDir("SDeckTransfer")?.absolutePath.orEmpty()
+                            },
+                            style = SDeckType.secondary.copy(color = c.textSecondary)
+                        )
+                        SDeckButton(
+                            text = stringResource(R.string.change_folder),
+                            variant = com.rdp.sync.ui.designsystem.components.SDeckButtonVariant.Default,
+                            onClick = { folderPicker.launch(null) }
+                        )
+                    }
+                }
+
                 Box(
                     Modifier
                         .clip(SDeckShape.card)

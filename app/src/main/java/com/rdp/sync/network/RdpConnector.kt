@@ -249,7 +249,7 @@ object RdpConnector {
 
     data class FrameBitmap(val bitmap: Bitmap, val frameId: Long, val dirtyRect: Rect)
 
-    fun connectDevice(host: String, port: Int, username: String, password: String, domain: String, rdpServerName: String = "", width: Int = 1280, height: Int = 720, enableTouchInput: Boolean = true, compatibilityMode: Boolean = false, expectedFingerprint: String = "", fileTransferEnabled: Boolean = false, sharedDriveMode: SharedDriveMode = SharedDriveMode.OFF, hardwareDecode: Boolean = false, clipboardSync: Boolean = true, remoteAudio: Boolean = true, adminMode: Boolean = false, scalingPercent: Int = 100): Boolean {
+    fun connectDevice(host: String, port: Int, username: String, password: String, domain: String, rdpServerName: String = "", width: Int = 1280, height: Int = 720, enableTouchInput: Boolean = true, compatibilityMode: Boolean = false, expectedFingerprint: String = "", fileTransferEnabled: Boolean = false, sharedDriveMode: SharedDriveMode = SharedDriveMode.OFF, hardwareDecode: Boolean = false, clipboardSync: Boolean = true, remoteAudio: Boolean = true, adminMode: Boolean = false, scalingPercent: Int = 100, customTransferFolderPath: String = ""): Boolean {
         if (!nativeInitialized) {
             lastKotlinError = "远程桌面运行目录未初始化，请重新打开应用并检查本机存储空间。"
             return false
@@ -272,11 +272,15 @@ object RdpConnector {
             touchFailedCode = 0
             nativeEnableNextTextBridge(!compatibilityMode)
             nativeEnableNextHardwareDecode(!compatibilityMode && hardwareDecode)
-            var effectiveDriveMode = sharedDriveMode
+            var effectiveDriveMode = if (sharedDriveMode == SharedDriveMode.OFF && customTransferFolderPath.isNotBlank())
+                SharedDriveMode.READ_WRITE else sharedDriveMode
             val ctx = appContext
             if (effectiveDriveMode != SharedDriveMode.OFF && ctx != null) {
-                if (PhoneStorageAccess.hasAllFilesAccess(ctx)) {
-                    nativeSetPhoneStorageRoot(PhoneStorageAccess.storageRootPath())
+                val mountPath = customTransferFolderPath.ifBlank {
+                    if (PhoneStorageAccess.hasAllFilesAccess(ctx)) PhoneStorageAccess.storageRootPath() else ""
+                }
+                if (mountPath.isNotBlank()) {
+                    nativeSetPhoneStorageRoot(mountPath)
                 } else {
                     nativeSetPhoneStorageRoot("")
                     effectiveDriveMode = SharedDriveMode.OFF
@@ -536,7 +540,7 @@ object RdpConnector {
         if (text.isEmpty()) return
         val hash = clipboardHash(text)
         synchronized(clipboardLock) {
-            if (hash == lastRemoteClipboardHash) return
+            // Always publish the newest text. Equality only prevents the Phone->RDP echo.
             lastRemoteClipboardHash = hash
             lastLocalClipboardHash = hash
             lastSyncedClipboardText = text

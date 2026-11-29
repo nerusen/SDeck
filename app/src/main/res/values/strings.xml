@@ -346,4 +346,15 @@ RDP passwords are not sent and the legacy cloud file is untouched. Import preser
     <string name="duplicate_connection">Duplicate connection</string>
     <string name="connect_missing_permissions">Missing permissions: %1$s. Enable them in Settings to use these redirections.</string>
     <string name="session_running_notification">Active RDP session</string>
+    <string name="touch_actions">Touch actions</string>
+    <string name="two_finger_tap_action">Two-finger tap action</string>
+    <string name="two_finger_right_click">Right click</string>
+    <string name="two_finger_keyboard">Show Android keyboard</string>
+    <string name="custom_transfer_folder">Custom RDP transfer folder</string>
+    <string name="change_folder">Change folder</string>
+    <string name="share_to_rdp_title">Transfer to RDP</string>
+    <string name="selected_files_count">%1$d selected file(s)</string>
+    <string name="transfer_to_folder">Transfer to folder</string>
+    <string name="open_active_session">Open active session</string>
+    <string name="share_transfer_complete">Transferred %1$d file(s) to Windows drive SDeckTransfer</string>
 </resources>

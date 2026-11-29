@@ -56,7 +56,10 @@ data class AppSettings(
     val defaultInputMode: String = "DIRECT_TOUCH",
     val customResolutionPresets: List<ResolutionPreset> = emptyList(),
     val credentialProfiles: List<CredentialProfile> = emptyList(),
-    val gatewayProfiles: List<GatewayProfile> = emptyList()
+    val gatewayProfiles: List<GatewayProfile> = emptyList(),
+    val twoFingerTapAction: String = "RIGHT_CLICK",
+    val customTransferFolderUri: String = "",
+    val customTransferFolderPath: String = ""
 )
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "app_settings")
@@ -76,6 +79,9 @@ class AppSettingsStore(private val context: Context) {
         val CUSTOM_RESOLUTION_PRESETS = stringPreferencesKey("custom_resolution_presets")
         val CREDENTIAL_PROFILES = stringPreferencesKey("credential_profiles")
         val GATEWAY_PROFILES = stringPreferencesKey("gateway_profiles")
+        val TWO_FINGER_TAP_ACTION = stringPreferencesKey("two_finger_tap_action")
+        val CUSTOM_TRANSFER_FOLDER_URI = stringPreferencesKey("custom_transfer_folder_uri")
+        val CUSTOM_TRANSFER_FOLDER_PATH = stringPreferencesKey("custom_transfer_folder_path")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -104,7 +110,12 @@ class AppSettingsStore(private val context: Context) {
             } ?: emptyList(),
             gatewayProfiles = prefs[Keys.GATEWAY_PROFILES]?.let { jsonStr ->
                 try { decodeGatewayList(jsonStr) } catch (_: Exception) { emptyList() }
-            } ?: emptyList()
+            } ?: emptyList(),
+            twoFingerTapAction = prefs[Keys.TWO_FINGER_TAP_ACTION]?.takeIf {
+                it == "RIGHT_CLICK" || it == "KEYBOARD"
+            } ?: "RIGHT_CLICK",
+            customTransferFolderUri = prefs[Keys.CUSTOM_TRANSFER_FOLDER_URI] ?: "",
+            customTransferFolderPath = prefs[Keys.CUSTOM_TRANSFER_FOLDER_PATH] ?: ""
         )
     }
     
@@ -207,5 +218,17 @@ class AppSettingsStore(private val context: Context) {
     
     suspend fun updateGatewayProfiles(gateways: List<GatewayProfile>) {
         context.dataStore.edit { it[Keys.GATEWAY_PROFILES] = encodeGatewayList(gateways) }
+    }
+
+    suspend fun updateTwoFingerTapAction(action: String) {
+        val normalized = if (action == "KEYBOARD") "KEYBOARD" else "RIGHT_CLICK"
+        context.dataStore.edit { it[Keys.TWO_FINGER_TAP_ACTION] = normalized }
+    }
+
+    suspend fun updateCustomTransferFolder(uri: String, path: String) {
+        context.dataStore.edit {
+            it[Keys.CUSTOM_TRANSFER_FOLDER_URI] = uri
+            it[Keys.CUSTOM_TRANSFER_FOLDER_PATH] = path
+        }
     }
 }
