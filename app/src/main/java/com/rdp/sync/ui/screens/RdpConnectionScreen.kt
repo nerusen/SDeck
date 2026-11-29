@@ -1,6 +1,7 @@
 package com.rdp.sync.ui.screens
 
 import com.rdp.sync.R
+import com.rdp.sync.RdpSyncApplication
 import com.rdp.sync.ui.components.UiMessages
 import android.os.Build
 import androidx.activity.compose.LocalActivityResultRegistryOwner
@@ -94,7 +95,6 @@ import com.rdp.sync.service.RdpSessionForegroundService
 import android.content.pm.ActivityInfo
 import android.app.Activity
 import android.content.ContextWrapper
-import android.os.Build
 import android.provider.Settings
 import android.os.Environment
 import android.Manifest
@@ -293,6 +293,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 val connectionPassword = device.password
                 val connectionDomain = device.domain
                 val initialHardwareDecode = latestSettings.hardwareDecode
+                var previouslyConnected = false
                 suspend fun connect(touch: Boolean, compatibility: Boolean, hwDecode: Boolean = initialHardwareDecode) = withContext(Dispatchers.IO) {
                     attemptDriveGrant.connect { grantedMode ->
                         val connected = RdpConnector.connectDevice(
@@ -327,7 +328,6 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 }
                 var compatibilityRetried = false
                 var hwFallbackRetried = false
-                var previouslyConnected = false
                 var transferSetupTried = false
                 while (isActive) {
                     val snapshot = withContext(Dispatchers.IO) { Triple(RdpConnector.getStatus(), RdpConnector.isConnected(), RdpConnector.certificateChallenge()) }
