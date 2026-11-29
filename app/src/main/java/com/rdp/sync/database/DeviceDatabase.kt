@@ -89,11 +89,11 @@ abstract class DeviceDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE devices ADD COLUMN bypassGatewayForLocal INTEGER NOT NULL DEFAULT 1")
                 db.execSQL("ALTER TABLE devices ADD COLUMN credentialId TEXT NOT NULL DEFAULT ''")
             }
+        }
 
-            val MIGRATION_7_8 = object : Migration(7, 8) {
-                override fun migrate(db: SupportSQLiteDatabase) {
-                    db.execSQL("ALTER TABLE devices ADD COLUMN resolutionMode TEXT NOT NULL DEFAULT 'PROFILE'")
-                }
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE devices ADD COLUMN resolutionMode TEXT NOT NULL DEFAULT 'PROFILE'")
             }
         }
 

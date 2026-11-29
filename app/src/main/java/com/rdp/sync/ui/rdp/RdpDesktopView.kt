@@ -268,18 +268,19 @@ class RdpDesktopView(context: Context, private val input: RdpInputDispatcher, pr
         canvas.scale(baseScale, baseScale)
         RdpConnector.withFrameLock { canvas.drawBitmap(frame, 0f, 0f, bitmapPaint) }
 
-        if (serverCursor.visible) {
-            val desktopX = if (serverCursor.positionReceived) serverCursor.desktopX else cursorX
-            val desktopY = if (serverCursor.positionReceived) serverCursor.desktopY else cursorY
+        val cursor = serverCursor
+        if (cursor.visible) {
+            val desktopX = if (cursor.positionReceived) cursor.desktopX else cursorX
+            val desktopY = if (cursor.positionReceived) cursor.desktopY else cursorY
             when {
-                serverCursor.bitmap != null && !serverCursor.useDefaultCursor ->
+                cursor.bitmap != null && !cursor.useDefaultCursor ->
                     canvas.drawBitmap(
-                        serverCursor.bitmap,
-                        desktopX - serverCursor.hotSpotX,
-                        desktopY - serverCursor.hotSpotY,
+                        cursor.bitmap,
+                        desktopX - cursor.hotSpotX,
+                        desktopY - cursor.hotSpotY,
                         cursorBitmapPaint
                     )
-                serverCursor.useDefaultCursor && !serverCursor.hasServerBitmap ->
+                cursor.useDefaultCursor && !cursor.hasServerBitmap ->
                     drawVectorArrowCursor(canvas, desktopX, desktopY)
             }
         }
