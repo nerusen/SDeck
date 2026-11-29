@@ -427,12 +427,11 @@ static UINT format_data_callback(CliprdrClientContext* c,const CLIPRDR_FORMAT_DA
                     }
                 }
                 if(text) {
-                    (*env)->CallStaticVoidMethod(env,cls,callback,text);
+                    (*env)->CallStaticVoidMethod(env,g_rdpConnectorClass,callback,text);
                     if((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
                     (*env)->DeleteLocalRef(env,text);
                 }
             }
-            (*env)->DeleteLocalRef(env,cls);
         }
     }
     if(attached) (*g_clipboard_vm)->DetachCurrentThread(g_clipboard_vm);
