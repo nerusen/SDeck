@@ -8,12 +8,19 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.rdp.sync.R
 import com.rdp.sync.data.SessionPreviewStore
+import com.rdp.sync.network.ServerProbeResult
 import com.rdp.sync.ui.designsystem.theme.SDeckTheme
 import com.rdp.sync.ui.designsystem.tokens.SDeckShape
 import com.rdp.sync.ui.designsystem.tokens.SDeckType
@@ -36,7 +44,6 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.abs
 
 enum class DeviceOsKind { Windows, Linux, Unknown }
 
@@ -71,6 +78,9 @@ fun DevicePreviewCard(
     onConnect: () -> Unit,
     onOpenDetail: () -> Unit,
     modifier: Modifier = Modifier,
+    pinned: Boolean = false,
+    probeResult: ServerProbeResult = ServerProbeResult.Checking,
+    onTogglePin: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val c = SDeckTheme.colors
@@ -89,7 +99,7 @@ fun DevicePreviewCard(
         }
     }.value
     
-    val isRecent = lastConnected?.let { abs(System.currentTimeMillis() - it) < 24 * 60 * 60 * 1000 } ?: false
+    var menuExpanded by remember(device.id) { mutableStateOf(false) }
     
     Column(
         modifier
@@ -178,14 +188,34 @@ fun DevicePreviewCard(
                         Modifier
                             .size(8.dp)
                             .clip(CircleShape)
-                            .background(if (isRecent) c.success else c.textTertiary)
+                            .background(
+                                when (probeResult) {
+                                    is ServerProbeResult.Online -> c.success
+                                    is ServerProbeResult.Offline -> c.danger
+                                    ServerProbeResult.Checking -> c.warning
+                                }
+                            )
                     )
                     Text(
                         device.name,
                         style = SDeckType.titleMedium.copy(color = c.textPrimary),
+                        modifier = Modifier.weight(1f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (pinned) {
+                        Row(
+                            Modifier.clip(SDeckShape.control)
+                                .background(c.surfaceElevated)
+                                .border(1.dp, c.border, SDeckShape.control)
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(Icons.Default.PushPin, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(11.dp))
+                            Text(stringResource(R.string.pinned), style = SDeckType.labelSmall.copy(color = c.textSecondary))
+                        }
+                    }
                 }
                 Text(
                     device.hostPort,
@@ -194,22 +224,51 @@ fun DevicePreviewCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
+                    text = when (val result = probeResult) {
+                        is ServerProbeResult.Online -> stringResource(R.string.server_online_latency, result.latencyMs)
+                        is ServerProbeResult.Offline -> stringResource(R.string.server_offline)
+                        ServerProbeResult.Checking -> stringResource(R.string.server_checking)
+                    },
+                    style = SDeckType.labelSmall.copy(
+                        color = when (probeResult) {
+                            is ServerProbeResult.Online -> c.success
+                            is ServerProbeResult.Offline -> c.danger
+                            ServerProbeResult.Checking -> c.warning
+                        },
+                        fontFamily = SDeckType.mono
+                    ),
+                    maxLines = 1
+                )
+                Text(
                     relativeTimeText(lastConnected),
                     style = SDeckType.labelSmall.copy(color = c.textTertiary),
                     maxLines = 1
                 )
             }
             
-            Box(
-                Modifier
+            Box {
+                Box(
+                    Modifier
                     .size(40.dp)
                     .clip(SDeckShape.control)
                     .background(c.surfaceElevated)
                     .border(1.dp, c.border, SDeckShape.control)
-                    .clickable(role = Role.Button, onClick = onOpenDetail),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.device_details), tint = c.textPrimary, modifier = Modifier.size(20.dp))
+                    .clickable(role = Role.Button) { menuExpanded = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.device_details), tint = c.textPrimary, modifier = Modifier.size(20.dp))
+                }
+                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(if (pinned) R.string.unpin_connection else R.string.pin_connection)) },
+                        leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
+                        onClick = { menuExpanded = false; onTogglePin() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.device_details)) },
+                        onClick = { menuExpanded = false; onOpenDetail() }
+                    )
+                }
             }
             
             Row(
@@ -240,8 +299,11 @@ fun HeroDeviceCard(
     onOpenDetail: () -> Unit,
     openLabel: String,
     modifier: Modifier = Modifier,
+    pinned: Boolean = false,
+    probeResult: ServerProbeResult = ServerProbeResult.Checking,
+    onTogglePin: () -> Unit = {},
 ) {
-    DevicePreviewCard(device, onConnect, onOpenDetail, modifier)
+    DevicePreviewCard(device, onConnect, onOpenDetail, modifier, pinned, probeResult, onTogglePin)
 }
 
 @Composable

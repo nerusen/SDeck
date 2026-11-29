@@ -28,8 +28,14 @@ import com.rdp.sync.ui.designsystem.tokens.SDeckType
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.WarningAmber
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
+import android.app.PictureInPictureParams
+import android.net.Uri
+import android.util.Rational
 import androidx.activity.compose.BackHandler
+import androidx.activity.ComponentActivity
+import androidx.core.util.Consumer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -112,6 +118,7 @@ import com.rdp.sync.ui.rdp.SessionImeQuickBar
 import com.rdp.sync.ui.rdp.SessionViewportLayout
 import com.rdp.sync.ui.rdp.rememberHudDockState
 import com.rdp.sync.ui.rdp.ModifierState
+import com.rdp.sync.ui.rdp.PipPermissionHelper
 import com.rdp.sync.transfer.TransferController
 import com.rdp.sync.ui.transfer.FileTransferDirection
 import com.rdp.sync.ui.transfer.SessionFileTransferUi
@@ -140,6 +147,9 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     
     // Task 3: Apply orientation lock when entering connection screen
     val activity = context.findActivity()
+    var isInPictureInPicture by remember(activity) {
+        mutableStateOf(activity?.isInPictureInPictureMode == true)
+    }
     val effectiveOrientation = when (device.orientationOverride) {
         "LANDSCAPE" -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         "PORTRAIT" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
@@ -213,6 +223,16 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     var savingTrust by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf(false) }
     var trustError by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf("") }
     val uiScope = rememberCoroutineScope()
+    DisposableEffect(activity) {
+        val componentActivity = activity as? ComponentActivity
+        val listener = Consumer<androidx.activity.PictureInPictureModeChangedInfo> { info ->
+            isInPictureInPicture = info.isInPictureInPictureMode
+        }
+        componentActivity?.addOnPictureInPictureModeChangedListener(listener)
+        onDispose {
+            componentActivity?.removeOnPictureInPictureModeChangedListener(listener)
+        }
+    }
     var status by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf(context.getString(R.string.measuring_screen)) }
     var isConnected by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf(false) }
     var connecting by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf(true) }
@@ -224,6 +244,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     var showSettings by remember { mutableStateOf(false) }
     var showPaste by remember { mutableStateOf(false) }
     var showDiagnostics by remember { mutableStateOf(false) }
+    var showPipPermissionDialog by remember { mutableStateOf(false) }
     var diagnostics by remember { mutableStateOf("") }
     var showReconnect by remember { mutableStateOf(false) }
     var autoReconnectCountdown by remember(endpoint, attempt, credentialsUnavailable) { mutableIntStateOf(-1) }
@@ -231,6 +252,12 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     var desktopView by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf<RdpDesktopView?>(null) }
     var transferController by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf<TransferController?>(null) }
     var transferSetupError by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf("") }
+    LaunchedEffect(isInPictureInPicture) {
+        if (isInPictureInPicture) {
+            imeVisible = false
+            desktopView?.hideKeyboard()
+        }
+    }
     fun setPointerMode(trackpad: Boolean) {
         pointerMode = trackpad
         val inputMode = if (trackpad) "TRACKPAD" else "DIRECT_TOUCH"
@@ -572,6 +599,24 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         driveActionError = ""
         showDriveStatus = true
     }
+    fun enterPictureInPicture() {
+        if (!PipPermissionHelper.isPictureInPictureAllowed(context)) {
+            showPipPermissionDialog = true
+            return
+        }
+        val desktopWidth = device.width.coerceAtLeast(1)
+        val desktopHeight = device.height.coerceAtLeast(1)
+        val aspectRatio = desktopWidth.toDouble() / desktopHeight
+        val pipRatio = when {
+            aspectRatio > 2.39 -> Rational(239, 100)
+            aspectRatio < 1 / 2.39 -> Rational(100, 239)
+            else -> Rational(desktopWidth, desktopHeight)
+        }
+        val params = PictureInPictureParams.Builder()
+            .setAspectRatio(pipRatio)
+            .build()
+        activity?.enterPictureInPictureMode(params)
+    }
     fun revokeSharedDrive() {
         if (driveActionBusy) return
         driveActionBusy = true
@@ -608,7 +653,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
             }
         },
         header = {
-            if (!compactLandscape) TopAppBar(
+            if (!isInPictureInPicture && !compactLandscape) TopAppBar(
                 windowInsets = WindowInsets(0, 0, 0, 0),
                 title = { Column { Text(device.name, maxLines = 1); Text(if (isConnected) context.getString(R.string.connected) else UiMessages.text(context, status), style = MaterialTheme.typography.labelSmall, maxLines = 1) } },
                 navigationIcon = { IconButton(onClick = ::exitSession) { Icon(Icons.AutoMirrored.Filled.ArrowBack, context.getString(R.string.back)) } },
@@ -654,7 +699,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
             }
         },
         toolbar = {
-            Surface(tonalElevation = 6.dp) {
+            if (!isInPictureInPicture) Surface(tonalElevation = 6.dp) {
                 if (compactLandscape) Column(Modifier.fillMaxWidth()) {
                     // Reserve only 56dp for tools, not a header plus static hints.
                     // Telemetry text never changes this geometry.
@@ -710,14 +755,14 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         },
         imeQuickBar = {
             SessionImeQuickBar(
-                visible = imeVisible && isConnected,
+                visible = !isInPictureInPicture && imeVisible && isConnected,
                 input = input,
                 modifierState = modifierState,
                 onHideKeyboard = { desktopView?.hideKeyboard() }
             )
         },
         imeControls = {
-            MagneticEdgeHud(
+            if (!isInPictureInPicture) MagneticEdgeHud(
                 dockState = hudDockState,
                 viewportWidthPx = localDesktopSize.width.takeIf { it > 0 } ?: viewportSize.width,
                 viewportHeightPx = localDesktopSize.height.takeIf { it > 0 } ?: viewportSize.height,
@@ -738,11 +783,33 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 onReceiveFiles = { openFiles(FileTransferDirection.RECEIVE) },
                 onExit = ::exitSession,
                 onSharedDrive = ::openSharedDrive,
-                onRotateScreen = rotateScreen
+                onRotateScreen = rotateScreen,
+                onPictureInPicture = ::enterPictureInPicture
             )
         }
     )
     
+    if (!isInPictureInPicture) {
+    if (showPipPermissionDialog) {
+        SDeckDialog(
+            onDismissRequest = { showPipPermissionDialog = false },
+            title = context.getString(R.string.pip_permission_title),
+            confirmText = context.getString(R.string.grant_permission),
+            onConfirm = {
+                showPipPermissionDialog = false
+                context.startActivity(
+                    Intent(
+                        Settings.ACTION_PICTURE_IN_PICTURE_SETTINGS,
+                        Uri.parse("package:${context.packageName}")
+                    )
+                )
+            },
+            dismissText = context.getString(R.string.cancel),
+            onDismiss = { showPipPermissionDialog = false }
+        ) {
+            Text(context.getString(R.string.pip_permission_body), style = SDeckType.body.copy(color = SDeckTheme.colors.textPrimary))
+        }
+    }
     if (autoReconnectCountdown > 0) {
         Box(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.7f)),
@@ -924,6 +991,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         ) {
             Text(diagnostics, modifier = Modifier.verticalScroll(rememberScrollState()), style = SDeckType.meta.copy(color = SDeckTheme.colors.textPrimary))
         }
+    }
     }
 }
 

@@ -154,7 +154,8 @@ internal fun MagneticEdgeHud(
     onExit: () -> Unit,
     onSharedSpace: () -> Unit = {},
     onSharedDrive: () -> Unit = {},
-    onRotateScreen: () -> Unit = {}
+    onRotateScreen: () -> Unit = {},
+    onPictureInPicture: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val settingsStore = remember(context) { AppSettingsStore(context.applicationContext) }
@@ -475,6 +476,9 @@ internal fun MagneticEdgeHud(
                         // Tier 4: Streamlined Display & Phone Storage Drive
                         HudActionRow(Icons.Default.Tune, context.getString(R.string.display_settings), true) {
                             expanded = false; onSettings()
+                        }
+                        HudActionRow(Icons.Default.PictureInPictureAlt, context.getString(R.string.picture_in_picture), true) {
+                            expanded = false; onPictureInPicture()
                         }
                         HudActionRow(Icons.Default.FolderShared, context.getString(R.string.drive_status_title), true) {
                             expanded = false; onSharedDrive()

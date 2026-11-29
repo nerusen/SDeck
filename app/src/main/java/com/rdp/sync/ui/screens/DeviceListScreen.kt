@@ -30,9 +30,15 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.rdp.sync.R
 import com.rdp.sync.data.Device
+import com.rdp.sync.RdpSyncApplication
 import com.rdp.sync.manager.SyncDirection
+import com.rdp.sync.network.ServerProbeResult
+import com.rdp.sync.network.ServerStatusProbe
 import com.rdp.sync.ui.components.*
 import com.rdp.sync.ui.designsystem.components.*
 import com.rdp.sync.ui.designsystem.motion.MorphContainer
@@ -70,14 +76,43 @@ fun DeviceListScreen(
     onNavigateToSettings: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val settingsStore = (context.applicationContext as RdpSyncApplication).settingsStore
+    val pinnedDeviceId by settingsStore.pinnedDeviceId.collectAsState()
     val syncDescription = stringResource(R.string.sync)
     val syncingDescription = stringResource(R.string.sync_in_progress)
+    val refreshStatusDescription = stringResource(R.string.refresh_status)
+    val probeResults = remember { mutableStateMapOf<Long, ServerProbeResult>() }
+    var statusRefresh by remember { mutableIntStateOf(0) }
     var showSettings by remember { mutableStateOf(false) }
     var showSyncMenu by remember { mutableStateOf(false) }
     var pendingSync by remember { mutableStateOf<SyncDirection?>(null) }
     var reorderMode by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     val snackbar = remember { SnackbarHostState() }
+
+    fun togglePinnedDevice(deviceId: Long) {
+        if (pinnedDeviceId == deviceId) settingsStore.clearPinnedDevice()
+        else settingsStore.setPinnedDevice(deviceId)
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) statusRefresh++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(uiState.devices, statusRefresh) {
+        uiState.devices.forEach { device ->
+            probeResults[device.id] = ServerProbeResult.Checking
+            if (statusRefresh > 0) ServerStatusProbe.invalidate(device.host, device.port)
+        }
+        ServerStatusProbe.probeAll(uiState.devices).forEach { (id, result) ->
+            probeResults[id] = result
+        }
+    }
 
     LaunchedEffect(uiState.devices.size) {
         if (uiState.devices.size < 2) reorderMode = false
@@ -90,12 +125,15 @@ fun DeviceListScreen(
         }
     }
 
-    val cardDevices = remember(uiState.devices) { uiState.devices.map { it.toCardUi() } }
+    val orderedDevices = remember(uiState.devices, pinnedDeviceId) {
+        uiState.devices.sortedByDescending { it.id == pinnedDeviceId }
+    }
+    val cardDevices = remember(orderedDevices) { orderedDevices.map { it.toCardUi() } }
     val hero = remember(cardDevices) { cardDevices.firstOrNull() }
     val showHero = hero != null && !reorderMode && searchQuery.isEmpty()
-    val filteredDevices = remember(uiState.devices, searchQuery) {
-        if (searchQuery.isEmpty()) uiState.devices
-        else uiState.devices.filter {
+    val filteredDevices = remember(orderedDevices, searchQuery) {
+        if (searchQuery.isEmpty()) orderedDevices
+        else orderedDevices.filter {
             it.name.contains(searchQuery, ignoreCase = true) ||
             it.host.contains(searchQuery, ignoreCase = true)
         }
@@ -116,6 +154,8 @@ fun DeviceListScreen(
                     syncDescription = syncDescription,
                     syncingDescription = syncingDescription,
                     onSyncClick = { showSyncMenu = true },
+                    onRefreshStatus = { statusRefresh++ },
+                    refreshStatusDescription = refreshStatusDescription,
                     onSettingsClick = onNavigateToSettings,
                     searchQuery = searchQuery,
                     onSearchChange = { searchQuery = it },
@@ -155,6 +195,9 @@ fun DeviceListScreen(
                                     label = stringResource(R.string.device_hero_quick),
                                     onConnect = { onConnectDevice(hero.id) },
                                     onOpenDetail = { onDeviceClick(hero.id) },
+                                    pinned = hero.id == pinnedDeviceId,
+                                    probeResult = probeResults[hero.id] ?: ServerProbeResult.Checking,
+                                    onTogglePin = { togglePinnedDevice(hero.id) },
                                     openLabel = stringResource(R.string.device_open_details),
                                 )
                             }
@@ -170,7 +213,7 @@ fun DeviceListScreen(
                         }
                         items(rest, key = { it.id }) { device ->
                             if (reorderMode) {
-                                val index = uiState.devices.indexOf(device)
+                                val index = orderedDevices.indexOf(device)
                                 OldDeviceCard(
                                     device = device,
                                     compact = false,
@@ -185,8 +228,11 @@ fun DeviceListScreen(
                             } else {
                                 DevicePreviewCard(
                                     device = device.toCardUi(),
+                                    pinned = device.id == pinnedDeviceId,
+                                    probeResult = probeResults[device.id] ?: ServerProbeResult.Checking,
                                     onConnect = { onConnectDevice(device.id) },
-                                    onOpenDetail = { onDeviceClick(device.id) }
+                                    onOpenDetail = { onDeviceClick(device.id) },
+                                    onTogglePin = { togglePinnedDevice(device.id) }
                                 )
                             }
                         }
@@ -254,6 +300,8 @@ private fun GlassHeader(
     syncDescription: String,
     syncingDescription: String,
     onSyncClick: () -> Unit,
+    onRefreshStatus: () -> Unit,
+    refreshStatusDescription: String,
     onSettingsClick: () -> Unit,
     searchQuery: String,
     onSearchChange: (String) -> Unit,
@@ -287,6 +335,11 @@ private fun GlassHeader(
                         onClick = onToggleReorder
                     )
                 }
+                SDeckIconButton(
+                    icon = rememberVectorPainter(Icons.Default.Refresh),
+                    contentDescription = refreshStatusDescription,
+                    onClick = onRefreshStatus
+                )
                 SDeckIconButton(
                     icon = rememberVectorPainter(Icons.Default.CloudSync),
                     contentDescription = syncDescription,

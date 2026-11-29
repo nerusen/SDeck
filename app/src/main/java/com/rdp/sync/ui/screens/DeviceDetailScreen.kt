@@ -40,9 +40,11 @@ import com.rdp.sync.ui.designsystem.tokens.SDeckType
 @Composable
 fun DeviceDetailScreen(
     device: Device,
+    isPinned: Boolean = false,
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onConnect: () -> Unit,
+    onTogglePin: () -> Unit = {},
     onDelete: () -> Unit,
     onDuplicate: () -> Unit = {},
     @Suppress("UNUSED_PARAMETER") onConnectWithSharedDrive: ((SharedDriveMode) -> Unit)? = null
@@ -262,6 +264,13 @@ fun DeviceDetailScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
+
+                SDeckButton(
+                    text = stringResource(if (isPinned) R.string.unpin_connection else R.string.pin_connection),
+                    onClick = onTogglePin,
+                    variant = SDeckButtonVariant.Default,
+                    modifier = Modifier.fillMaxWidth()
+                )
 
                 SDeckButton(
                     text = stringResource(R.string.delete_confirm),

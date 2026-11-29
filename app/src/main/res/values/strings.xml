@@ -357,4 +357,21 @@ RDP passwords are not sent and the legacy cloud file is untouched. Import preser
     <string name="transfer_to_folder">Transfer to folder</string>
     <string name="open_active_session">Open active session</string>
     <string name="share_transfer_complete">Transferred %1$d file(s) to Windows drive SDeckTransfer</string>
+    <string name="pin_connection">Pin connection</string>
+    <string name="unpin_connection">Unpin connection</string>
+    <string name="pinned">Pinned</string>
+    <string name="refresh_status">Refresh status</string>
+    <string name="server_online_latency">Online · %1$dms</string>
+    <string name="server_offline">Offline</string>
+    <string name="server_checking">Checking…</string>
+    <string name="picture_in_picture">Picture-in-Picture</string>
+    <string name="pip_permission_title">Picture-in-Picture permission required</string>
+    <string name="pip_permission_body">Allow SDeck to appear over other apps in Android settings, then return and try again.</string>
+    <string name="grant_permission">Grant permission</string>
+    <string name="quick_control_title">Quick controls</string>
+    <string name="quick_run">Quick Run</string>
+    <string name="home">Home</string>
+    <string name="no_pinned_server">No pinned server</string>
+    <string name="quick_control_notification_channel">SDeck Quick Control</string>
+    <string name="quick_run_no_pinned_body">Pin a saved connection first to use Quick Run.</string>
 </resources>

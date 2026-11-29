@@ -1,6 +1,7 @@
 package com.rdp.sync.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -8,6 +9,8 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 
 enum class AppThemeMode {
@@ -65,6 +68,20 @@ data class AppSettings(
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "app_settings")
 
 class AppSettingsStore(private val context: Context) {
+    private val pinnedPreferences = context.getSharedPreferences(PINNED_PREFERENCES, Context.MODE_PRIVATE)
+    private val _pinnedDeviceId = MutableStateFlow(pinnedPreferences.getLong(PINNED_DEVICE_ID, NO_PINNED_DEVICE))
+    val pinnedDeviceId: StateFlow<Long> = _pinnedDeviceId
+
+    private val pinnedListener = SharedPreferences.OnSharedPreferenceChangeListener { preferences, key ->
+        if (key == PINNED_DEVICE_ID) {
+            _pinnedDeviceId.value = preferences.getLong(PINNED_DEVICE_ID, NO_PINNED_DEVICE)
+        }
+    }
+
+    init {
+        pinnedPreferences.registerOnSharedPreferenceChangeListener(pinnedListener)
+    }
+
     private object Keys {
         val ALLOW_DISPLAY_AUTO_LOCK = booleanPreferencesKey("allow_display_auto_lock")
         val USE_UDP_TRANSPORT = booleanPreferencesKey("use_udp_transport")
@@ -230,5 +247,26 @@ class AppSettingsStore(private val context: Context) {
             it[Keys.CUSTOM_TRANSFER_FOLDER_URI] = uri
             it[Keys.CUSTOM_TRANSFER_FOLDER_PATH] = path
         }
+    }
+
+    fun setPinnedDevice(deviceId: Long) {
+        require(deviceId > 0) { "A pinned device ID must be positive." }
+        pinnedPreferences.edit().putLong(PINNED_DEVICE_ID, deviceId).apply()
+        requestTileRefresh()
+    }
+
+    fun clearPinnedDevice() {
+        pinnedPreferences.edit().putLong(PINNED_DEVICE_ID, NO_PINNED_DEVICE).apply()
+        requestTileRefresh()
+    }
+
+    private fun requestTileRefresh() {
+        com.rdp.sync.service.SDeckQuickSettingsTileService.requestRefresh(context)
+    }
+
+    companion object {
+        const val NO_PINNED_DEVICE = -1L
+        private const val PINNED_PREFERENCES = "pinned_connection"
+        private const val PINNED_DEVICE_ID = "pinned_device_id"
     }
 }

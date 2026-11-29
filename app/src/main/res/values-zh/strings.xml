@@ -349,4 +349,21 @@
     <string name="transfer_to_folder">传输到文件夹</string>
     <string name="open_active_session">打开当前会话</string>
     <string name="share_transfer_complete">已传输 %1$d 个文件到 Windows 驱动器 SDeckTransfer</string>
+    <string name="pin_connection">固定连接</string>
+    <string name="unpin_connection">取消固定</string>
+    <string name="pinned">已固定</string>
+    <string name="refresh_status">刷新状态</string>
+    <string name="server_online_latency">在线 · %1$dms</string>
+    <string name="server_offline">离线</string>
+    <string name="server_checking">正在检查…</string>
+    <string name="picture_in_picture">画中画</string>
+    <string name="pip_permission_title">需要画中画权限</string>
+    <string name="pip_permission_body">请在 Android 设置中允许 SDeck 显示在其他应用上层，然后返回重试。</string>
+    <string name="grant_permission">授予权限</string>
+    <string name="quick_control_title">快捷控制</string>
+    <string name="quick_run">快速运行</string>
+    <string name="home">主页</string>
+    <string name="no_pinned_server">未固定服务器</string>
+    <string name="quick_control_notification_channel">SDeck 快捷控制</string>
+    <string name="quick_run_no_pinned_body">请先固定一个已保存的连接，然后使用快速运行。</string>
 </resources>
