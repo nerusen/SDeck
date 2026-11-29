@@ -15,5 +15,5 @@ data class SessionHistoryEntity(
     val durationSeconds: Long,
     val rxBytes: Long,
     val txBytes: Long,
-    @ColumnInfo(defaultValue = "USER_DISCONNECT") val disconnectReason: String = "USER_DISCONNECT"
+    @ColumnInfo(defaultValue = "'USER_DISCONNECT'") val disconnectReason: String = "USER_DISCONNECT"
 )

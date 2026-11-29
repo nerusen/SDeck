@@ -8,10 +8,10 @@ data class SavedGateway(
     @PrimaryKey val id: String,
     val name: String,
     val hostname: String,
-    val port: Int = 443,
-    val useSessionCredentials: Boolean = true,
-    val username: String = "",
-    val password: String = ""
+    @ColumnInfo(defaultValue = "443") val port: Int = 443,
+    @ColumnInfo(defaultValue = "1") val useSessionCredentials: Boolean = true,
+    @ColumnInfo(defaultValue = "''") val username: String = "",
+    @ColumnInfo(defaultValue = "''") val password: String = ""
 )
 
 @Dao

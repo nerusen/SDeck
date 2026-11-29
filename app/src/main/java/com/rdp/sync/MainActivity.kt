@@ -12,8 +12,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import android.content.Intent
-import android.content.pm.ShortcutManager
-import android.os.Build
+import android.util.Log
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
@@ -62,7 +61,8 @@ class MainActivity : ComponentActivity() {
         navigationIntents.tryEmit(intent)
     }
 
-    private fun handleShortcutIntent(intent: Intent) {
+    private fun handleShortcutIntent(intent: Intent?) {
+        intent ?: return
         if (!intent.hasExtra(EXTRA_SHORTCUT_ACTION)) return
         when (intent.getStringExtra(EXTRA_SHORTCUT_ACTION)) {
             "QUICK_CONNECT" -> {
@@ -78,32 +78,35 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun syncLauncherShortcuts() {
-        val quick = Intent(this, MainActivity::class.java).apply {
-            action = Intent.ACTION_VIEW
-            putExtra(EXTRA_SHORTCUT_ACTION, "QUICK_CONNECT")
-        }
-        val settings = Intent(this, MainActivity::class.java).apply {
-            action = Intent.ACTION_VIEW
-            putExtra(EXTRA_SHORTCUT_ACTION, "SETTINGS")
-        }
-        val credentials = Intent(this, MainActivity::class.java).apply {
-            action = Intent.ACTION_VIEW
-            putExtra(EXTRA_SHORTCUT_ACTION, "CREDENTIALS")
-        }
-        val add = Intent(this, MainActivity::class.java).apply {
-            action = Intent.ACTION_VIEW
-            putExtra(EXTRA_SHORTCUT_ACTION, "ADD_CONNECTION")
-        }
-        val shortcuts = listOf(
-            ShortcutInfoCompat.Builder(this, "shortcut_quick_connect").setShortLabel(getString(R.string.shortcut_quick_connect)).setLongLabel(getString(R.string.shortcut_quick_connect_long)).setIcon(IconCompat.createWithResource(this, R.mipmap.ic_launcher)).setIntent(quick).build(),
-            ShortcutInfoCompat.Builder(this, "shortcut_settings").setShortLabel(getString(R.string.shortcut_settings)).setLongLabel(getString(R.string.shortcut_settings)).setIcon(IconCompat.createWithResource(this, R.mipmap.ic_launcher)).setIntent(settings).build(),
-            ShortcutInfoCompat.Builder(this, "shortcut_credentials").setShortLabel(getString(R.string.shortcut_credentials)).setLongLabel(getString(R.string.shortcut_credentials)).setIcon(IconCompat.createWithResource(this, R.mipmap.ic_launcher)).setIntent(credentials).build(),
-            ShortcutInfoCompat.Builder(this, "shortcut_add_connection").setShortLabel(getString(R.string.shortcut_add_connection)).setLongLabel(getString(R.string.shortcut_add_connection)).setIcon(IconCompat.createWithResource(this, R.mipmap.ic_launcher)).setIntent(add).build()
-        )
-        ShortcutManagerCompat.setDynamicShortcuts(this, shortcuts)
+        runCatching {
+            val quick = Intent(this, MainActivity::class.java).apply {
+                action = Intent.ACTION_VIEW
+                putExtra(EXTRA_SHORTCUT_ACTION, "QUICK_CONNECT")
+            }
+            val settings = Intent(this, MainActivity::class.java).apply {
+                action = Intent.ACTION_VIEW
+                putExtra(EXTRA_SHORTCUT_ACTION, "SETTINGS")
+            }
+            val credentials = Intent(this, MainActivity::class.java).apply {
+                action = Intent.ACTION_VIEW
+                putExtra(EXTRA_SHORTCUT_ACTION, "CREDENTIALS")
+            }
+            val add = Intent(this, MainActivity::class.java).apply {
+                action = Intent.ACTION_VIEW
+                putExtra(EXTRA_SHORTCUT_ACTION, "ADD_CONNECTION")
+            }
+            val shortcuts = listOf(
+                ShortcutInfoCompat.Builder(this, "shortcut_quick_connect").setShortLabel(getString(R.string.shortcut_quick_connect)).setLongLabel(getString(R.string.shortcut_quick_connect_long)).setIcon(IconCompat.createWithResource(this, R.drawable.ic_device_desktop)).setIntent(quick).build(),
+                ShortcutInfoCompat.Builder(this, "shortcut_settings").setShortLabel(getString(R.string.shortcut_settings)).setLongLabel(getString(R.string.shortcut_settings)).setIcon(IconCompat.createWithResource(this, R.drawable.ic_device_desktop)).setIntent(settings).build(),
+                ShortcutInfoCompat.Builder(this, "shortcut_credentials").setShortLabel(getString(R.string.shortcut_credentials)).setLongLabel(getString(R.string.shortcut_credentials)).setIcon(IconCompat.createWithResource(this, R.drawable.ic_device_desktop)).setIntent(credentials).build(),
+                ShortcutInfoCompat.Builder(this, "shortcut_add_connection").setShortLabel(getString(R.string.shortcut_add_connection)).setLongLabel(getString(R.string.shortcut_add_connection)).setIcon(IconCompat.createWithResource(this, R.drawable.ic_device_desktop)).setIntent(add).build()
+            )
+            ShortcutManagerCompat.setDynamicShortcuts(this, shortcuts)
+        }.onFailure { Log.w(TAG, "Unable to update launcher shortcuts", it) }
     }
 
     companion object {
+        private const val TAG = "MainActivity"
         const val EXTRA_AUTO_CONNECT_DEVICE_ID = "com.rdp.sync.extra.AUTO_CONNECT_DEVICE_ID"
         const val EXTRA_OPEN_HOME = "com.rdp.sync.extra.OPEN_HOME"
         const val EXTRA_OPEN_SETTINGS = "com.rdp.sync.extra.OPEN_SETTINGS"

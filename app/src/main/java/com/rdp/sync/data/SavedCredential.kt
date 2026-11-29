@@ -9,7 +9,7 @@ data class SavedCredential(
     val label: String,
     val username: String,
     val password: String,
-    val domain: String = ""
+    @ColumnInfo(defaultValue = "''") val domain: String = ""
 )
 
 @Dao
