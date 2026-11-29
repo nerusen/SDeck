@@ -212,6 +212,10 @@ class RdpDesktopView(
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
         if (!hasWindowFocus) cancelGesture()
+        if (hasWindowFocus && !isSoftKeyboardVisible) {
+            (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+                .hideSoftInputFromWindow(windowToken, 0)
+        }
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -597,14 +601,6 @@ class RdpDesktopView(
         if (event.isFromSource(InputDevice.SOURCE_MOUSE)) handleMouse(event) else super.onGenericMotionEvent(event)
 
     override fun onCheckIsTextEditor() = isSoftKeyboardVisible
-
-    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
-        super.onWindowFocusChanged(hasWindowFocus)
-        if (hasWindowFocus && !isSoftKeyboardVisible) {
-            (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
-                .hideSoftInputFromWindow(windowToken, 0)
-        }
-    }
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
         // Omit TYPE_TEXT_FLAG_NO_SUGGESTIONS so Chinese 9-key/26-key Pinyin, handwriting,

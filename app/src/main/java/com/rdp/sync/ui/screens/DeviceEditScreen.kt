@@ -442,7 +442,7 @@ fun DeviceEditScreen(
                             selectedOption = inputMode,
                             onOptionSelected = { if (!isSaving) inputMode = it },
                             optionLabel = {
-                                stringResource(
+                                context.getString(
                                     if (it == "TRACKPAD") R.string.trackpad_cursor
                                     else R.string.direct_touch_option
                                 )

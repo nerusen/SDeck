@@ -257,17 +257,6 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                             .hideSoftInputFromWindow(localView.windowToken, 0)
                     }
                 }
-                val lifecycleOwner = LocalLifecycleOwner.current
-                DisposableEffect(lifecycleOwner, localView) {
-                    val observer = LifecycleEventObserver { _, event ->
-                        if (event == Lifecycle.Event.ON_RESUME && !imeVisible) {
-                            (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
-                                .hideSoftInputFromWindow(localView.windowToken, 0)
-                        }
-                    }
-                    lifecycleOwner.lifecycle.addObserver(observer)
-                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-                }
             }
             manager?.addPrimaryClipChangedListener(primaryChanged)
             localView.viewTreeObserver.addOnWindowFocusChangeListener(windowFocusChanged)
@@ -277,6 +266,17 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 localView.viewTreeObserver.removeOnWindowFocusChangeListener(windowFocusChanged)
             }
         }
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, localView) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && !imeVisible) {
+                (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+                    .hideSoftInputFromWindow(localView.windowToken, 0)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     val latestSettings by rememberUpdatedState(settings)
     val modifierState = remember(endpoint, attempt, credentialsUnavailable) { ModifierState() }
