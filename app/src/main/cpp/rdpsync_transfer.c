@@ -327,8 +327,11 @@ static UINT caps_callback(CliprdrClientContext* c,const CLIPRDR_CAPABILITIES* ca
 static UINT ready_callback(CliprdrClientContext* c,const CLIPRDR_MONITOR_READY* p) {
     (void)p;RdpTransfer* t=transfer_from(c);if(!t)return ERROR_INVALID_PARAMETER;
     atomic_fetch_add(&t->cliprdr_rx,1);
+    pthread_mutex_lock(&t->mutex);
+    const int file_clip_enabled=!t->file_only_blocked;
+    pthread_mutex_unlock(&t->mutex);
     CLIPRDR_GENERAL_CAPABILITY_SET general={CB_CAPSTYPE_GENERAL,CB_CAPSTYPE_GENERAL_LEN,CB_CAPS_VERSION_2,
-        CB_USE_LONG_FORMAT_NAMES|CB_STREAM_FILECLIP_ENABLED|CB_FILECLIP_NO_FILE_PATHS|CB_CAN_LOCK_CLIPDATA};
+        CB_USE_LONG_FORMAT_NAMES|(file_clip_enabled?(CB_STREAM_FILECLIP_ENABLED|CB_FILECLIP_NO_FILE_PATHS):0U)|CB_CAN_LOCK_CLIPDATA};
     CLIPRDR_CAPABILITIES caps={.cCapabilitiesSets=1,.capabilitySets=(void*)&general};
     UINT rc=control_admit(t,24);if(rc)return rc;rc=c->ClientCapabilities(c,&caps);if(rc)return rc;
     atomic_fetch_add(&t->cliprdr_tx,1);

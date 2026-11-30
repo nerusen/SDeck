@@ -9,8 +9,10 @@ import android.os.SystemClock
 import java.nio.ByteBuffer
 import android.content.ClipboardManager
 import android.content.ClipData
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
 import com.rdp.sync.display.*
 import com.rdp.sync.sharedspace.SharedSpaceListingResult
 import com.rdp.sync.sharedspace.SharedSpaceReadResult
@@ -335,7 +337,8 @@ object RdpConnector {
             }
             val result = nativeConnect10(
                 host.trim(), port, username.trim(), password, domain.trim(), rdpServerName.trim(),
-                width, height, enableTouchInput, compatibilityMode, expectedFingerprint, fileTransferEnabled, effectiveDriveMode.nativeValue,
+                width, height, enableTouchInput, compatibilityMode, expectedFingerprint,
+                fileTransferEnabled || clipboardSync, effectiveDriveMode.nativeValue,
                 !compatibilityMode && hardwareDecode, clipboardSync, remoteAudio, adminMode, scalingPercent.coerceIn(100, 500), launchMode, remoteAppProgram, remoteAppArgs, remoteAppWorkDir
             )
             Log.d(TAG, "Connect result: $result")
@@ -580,33 +583,54 @@ object RdpConnector {
     fun onRemoteFileReceived(fileName: String, data: ByteArray) {
         if (!pendingQuickFilePull || SystemClock.elapsedRealtime() > quickFilePullExpiresAt) return
         val context = appContext ?: return
-        val safeName = fileName.substringAfterLast('\\').substringAfterLast('/').ifBlank { "shared-file" }
+        val candidateName = fileName.substringAfterLast('\\').substringAfterLast('/')
+        val safeName = candidateName.takeUnless {
+            it.isBlank() || it == "." || it == ".." ||
+                it.any { character -> character.code < 0x20 || character.code in 0x7f..0x9f }
+        } ?: "shared-file"
+        val folderUri = quickFileFolderUri
+        val folderPath = quickFileFolderPath
         filePullScope.launch {
-            val savedName = try {
-                var resultName = safeName
-                val folder = if (quickFileFolderPath.isNotBlank()) java.io.File(quickFileFolderPath)
-                else context.getExternalFilesDir("SDeckTransfer")
-                if (folder != null) {
-                    if (!folder.exists()) folder.mkdirs()
-                    var target = java.io.File(folder, resultName)
+            try {
+                if (folderUri.isNotBlank()) {
+                    val treeUri = Uri.parse(folderUri)
+                    if (treeUri.scheme != "content" || !DocumentsContract.isTreeUri(treeUri)) {
+                        throw java.io.IOException("Quick file destination is not a document tree")
+                    }
+                    val parent = DocumentsContract.buildDocumentUriUsingTree(
+                        treeUri, DocumentsContract.getTreeDocumentId(treeUri)
+                    )
+                    val document = DocumentsContract.createDocument(
+                        context.contentResolver, parent, "application/octet-stream", safeName
+                    ) ?: throw java.io.IOException("Could not create quick file destination")
+                    try {
+                        context.contentResolver.openOutputStream(document, "w")?.use { it.write(data) }
+                            ?: throw java.io.IOException("Could not open quick file destination")
+                    } catch (error: Exception) {
+                        runCatching { DocumentsContract.deleteDocument(context.contentResolver, document) }
+                        throw error
+                    }
+                } else {
+                    val folder = folderPath.takeIf { it.isNotBlank() }?.let(::File)
+                        ?: context.getExternalFilesDir("SDeckTransfer")
+                        ?: throw java.io.IOException("Quick file destination is unavailable")
+                    if (!folder.exists() && !folder.mkdirs()) {
+                        throw java.io.IOException("Could not create quick file folder")
+                    }
+                    if (!folder.isDirectory) throw java.io.IOException("Quick file destination is not a folder")
+                    var target = File(folder, safeName)
                     var copy = 1
                     while (target.exists()) {
                         val dot = safeName.lastIndexOf('.')
                         val candidate = if (dot > 0) "${safeName.substring(0, dot)}($copy)${safeName.substring(dot)}"
-                        else "${safeName}($copy)"
-                        target = java.io.File(folder, candidate)
+                        else "$safeName($copy)"
+                        target = File(folder, candidate)
                         copy++
                     }
                     target.outputStream().use { it.write(data) }
-                    resultName = target.name
                 }
-                resultName
             } catch (error: Exception) {
                 Log.e(TAG, "Quick file save failed", error)
-                ""
-            }
-            if (savedName.isNotBlank()) {
-                mainHandler.post { android.widget.Toast.makeText(context, "Saved $savedName to transfer folder", android.widget.Toast.LENGTH_SHORT).show() }
             }
         }
     }

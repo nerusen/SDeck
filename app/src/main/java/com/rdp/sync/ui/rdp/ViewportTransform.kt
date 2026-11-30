@@ -27,6 +27,7 @@ class ViewportTransform {
         private set
     var panY = 0f
         private set
+    private var verticalPanBounds: Pair<Float, Float>? = null
     val scale: Float get() = min(fitWidth.toFloat() / remoteWidth, fitHeight.toFloat() / remoteHeight) * zoom
     val left: Float get() = (viewWidth - remoteWidth * scale) / 2f + panX
     val top: Float get() = (viewHeight - remoteHeight * scale) / 2f + panY
@@ -41,13 +42,13 @@ class ViewportTransform {
         this.remoteHeight = remoteHeight.coerceAtLeast(1)
         constrain()
     }
-    fun reset() { zoom = 1f; panX = 0f; panY = 0f }
+    fun reset() { zoom = 1f; panX = 0f; panY = 0f; verticalPanBounds = null }
     fun transform(factor: Float, dx: Float, dy: Float, focusX: Float, focusY: Float) {
         if (!factor.isFinite() || factor <= 0 || !dx.isFinite() || !dy.isFinite()) return
         val oldScale = scale
         val remoteX = (focusX - left) / oldScale
         val remoteY = (focusY - top) / oldScale
-        zoom = (zoom * factor).coerceIn(1f, 3f)
+        zoom = (zoom * factor).coerceIn(1f, 4f)
         panX = focusX - remoteX * scale - (viewWidth - remoteWidth * scale) / 2f + dx
         panY = focusY - remoteY * scale - (viewHeight - remoteHeight * scale) / 2f + dy
         constrain()
@@ -56,7 +57,9 @@ class ViewportTransform {
         val maxX = ((remoteWidth * scale - viewWidth) / 2f).coerceAtLeast(0f)
         val maxY = ((remoteHeight * scale - viewHeight) / 2f).coerceAtLeast(0f)
         panX = panX.coerceIn(-maxX, maxX)
-        panY = panY.coerceIn(-maxY, maxY)
+        val yBounds = verticalPanBounds
+        panY = if (yBounds == null) panY.coerceIn(-maxY, maxY)
+            else panY.coerceIn(yBounds.first, yBounds.second)
     }
     /** Pan only enough to reveal a real recent input target; never infer a remote caret. */
     fun ensureVisible(target: Point, margin: Float) {
@@ -66,6 +69,15 @@ class ViewportTransform {
         val point = toScreen(target.x.coerceIn(0f, (remoteWidth - 1).toFloat()), target.y.coerceIn(0f, (remoteHeight - 1).toFloat()))
         panX += point.x.coerceIn(xMargin, viewWidth - xMargin) - point.x
         panY += point.y.coerceIn(yMargin, viewHeight - yMargin) - point.y
+        constrain()
+    }
+    fun setPanY(value: Float, minimum: Float, maximum: Float) {
+        if (!value.isFinite() || !minimum.isFinite() || !maximum.isFinite() || minimum > maximum) return
+        verticalPanBounds = minimum to maximum
+        panY = value.coerceIn(minimum, maximum)
+    }
+    fun clearPanYBounds() {
+        verticalPanBounds = null
         constrain()
     }
     fun snapshot() = Snapshot(viewWidth, viewHeight, remoteWidth, remoteHeight, fitWidth, fitHeight,

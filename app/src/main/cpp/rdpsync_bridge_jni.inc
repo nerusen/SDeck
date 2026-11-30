@@ -426,10 +426,10 @@ static jint rdpsync_native_connect(
         if (!session->drive) { session_destroy(session); goto failure; }
     }
     failure_stage = "文件传输会话";
-    session->file_transfer_enabled = transfer_enabled;
     const int tb_override = atomic_exchange(&g_next_text_bridge, -1);
     session->text_bridge_enabled = !compatibility && (tb_override != 0);
     session->clipboard_sync_enabled = !compatibility && atomic_exchange(&g_next_clipboard_sync, 0);
+    session->file_transfer_enabled = transfer_enabled || session->clipboard_sync_enabled;
     session->remote_audio_enabled = atomic_exchange(&g_next_remote_audio, 0);
     const BOOL cliprdr_active = session->file_transfer_enabled || session->text_bridge_enabled || session->clipboard_sync_enabled;
     session->transfer = rdpsync_transfer_new(session->generation, cliprdr_active);

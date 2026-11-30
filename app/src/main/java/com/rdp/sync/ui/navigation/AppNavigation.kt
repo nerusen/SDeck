@@ -27,6 +27,7 @@ import com.rdp.sync.ui.screens.DeviceListScreen
 import com.rdp.sync.ui.screens.DisplaySettingsScreen
 import com.rdp.sync.ui.screens.GatewaySettingsScreen
 import com.rdp.sync.ui.screens.GeneralSettingsScreen
+import com.rdp.sync.ui.screens.GestureGuideScreen
 import com.rdp.sync.ui.screens.RdpConnectionScreen
 import com.rdp.sync.ui.screens.SettingsScreen
 import com.rdp.sync.ui.screens.TroubleshootingScreen
@@ -220,6 +221,7 @@ fun AppNavigation(initialIntent: Intent? = null, navigationIntents: Flow<Intent>
             SettingsScreen(
                 onBack = { navController.popBackStack() },
                 onNavigateToGeneral = { navController.navigate("settings_general") },
+                onNavigateToGestureGuide = { navController.navigate("settings_gesture_guide") },
                 onNavigateToDisplay = { navController.navigate("settings_display") },
                 onNavigateToGateway = { navController.navigate("settings_gateway") },
                 onNavigateToCredentials = { navController.navigate("settings_credentials") },
@@ -239,6 +241,13 @@ fun AppNavigation(initialIntent: Intent? = null, navigationIntents: Flow<Intent>
         
         composable("settings_general") {
             GeneralSettingsScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable("settings_gesture_guide") {
+            GestureGuideScreen(
+                onBack = { navController.popBackStack() },
+                onOpenControls = { navController.navigate("settings_general") }
+            )
         }
         
         composable("settings_display") {

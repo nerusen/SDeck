@@ -42,6 +42,7 @@ import com.rdp.sync.ui.designsystem.components.SDeckButtonVariant
 fun SettingsScreen(
     onBack: () -> Unit,
     onNavigateToGeneral: () -> Unit,
+    onNavigateToGestureGuide: () -> Unit,
     onNavigateToDisplay: () -> Unit,
     onNavigateToGateway: () -> Unit,
     onNavigateToCredentials: () -> Unit,
@@ -132,6 +133,12 @@ fun SettingsScreen(
                     title = stringResource(R.string.settings_general),
                     subtitle = stringResource(R.string.settings_general_desc),
                     onClick = onNavigateToGeneral
+                )
+
+                SettingsCategoryCard(
+                    title = stringResource(R.string.settings_gesture_guide),
+                    subtitle = stringResource(R.string.settings_gesture_guide_desc),
+                    onClick = onNavigateToGestureGuide
                 )
                 
                 SettingsCategoryCard(

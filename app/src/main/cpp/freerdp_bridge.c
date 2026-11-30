@@ -958,6 +958,14 @@ static BOOL pre_connect(freerdp* instance) {
         return pre_connect_fail(s, "settings:large-pointer");
     if (!freerdp_settings_set_bool(settings, FreeRDP_SupportDisplayControl, s->disp_state != -1))
         return pre_connect_fail(s, "settings:display-control");
+    if (s->clipboard_sync_enabled) {
+        const UINT32 file_clip_flags = CLIPRDR_FLAG_LOCAL_TO_REMOTE_FILES |
+            CLIPRDR_FLAG_REMOTE_TO_LOCAL_FILES;
+        const UINT32 clipboard_features =
+            freerdp_settings_get_uint32(settings, FreeRDP_ClipboardFeatureMask) | file_clip_flags;
+        if (!freerdp_settings_set_uint32(settings, FreeRDP_ClipboardFeatureMask, clipboard_features))
+            return pre_connect_fail(s, "settings:clipboard-file-stream");
+    }
     if (instance->ReceiveChannelData != receive_channel_data) {
         s->receive_channel_data = instance->ReceiveChannelData;
         instance->ReceiveChannelData = receive_channel_data;

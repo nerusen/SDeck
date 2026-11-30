@@ -36,6 +36,22 @@ class ViewportTransformTest {
         t.transform(Float.NaN, 0f, 0f, 0f, 0f)
         assertEquals(1f, t.scale, 0f)
     }
+    @Test fun fixedKeyboardPanCanReachDesktopBottomWithoutMovingHorizontally() {
+        val t = ViewportTransform().apply { update(1000, 700, 1000, 1000) }
+        val originalLeft = t.left
+        t.setPanY(-500f, -500f, 0f)
+        assertEquals(-500f, t.panY, 0f)
+        assertEquals(originalLeft, t.left, 0f)
+        t.setPanY(-900f, -500f, 0f)
+        assertEquals(-500f, t.panY, 0f)
+    }
+    @Test fun clearingKeyboardPanBoundsRestoresNormalZoomPanning() {
+        val t = ViewportTransform().apply { update(1000, 1000, 1000, 1000) }
+        t.setPanY(0f, -500f, 0f)
+        t.clearPanYBounds()
+        t.transform(2f, 0f, 100f, 500f, 500f)
+        assertEquals(100f, t.panY, 0f)
+    }
     @Test fun keyboardCropPreservesFitScaleAndActualTopTouchTarget() {
         val t = ViewportTransform().apply { update(1920, 807, 1920, 806) }
         val scaleBefore = t.scale

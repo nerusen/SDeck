@@ -52,6 +52,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ContentPaste
@@ -73,6 +74,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -144,7 +146,7 @@ import com.rdp.sync.database.DeviceDatabase
 // Prevent a canceled screen's asynchronous teardown from disconnecting its successor.
 private val sessionOwnership = Mutex()
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode = SharedDriveMode.OFF, onBack: () -> Unit) {
     val context = LocalContext.current
@@ -211,13 +213,16 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     )) }
     var pointerMode by remember(device.id) { mutableStateOf(device.inputMode == "TRACKPAD") }
     var imeVisible by remember(device.id) { mutableStateOf(false) }
+    val imeHeightPx = WindowInsets.ime.getBottom(LocalDensity.current)
     var attempt by remember(device.id) { mutableIntStateOf(0) }
     val endpoint = remember(device.id, device.host, device.port, device.rdpServerName) {
         CertificateEndpoint.of(device.id, device.host, device.port, device.rdpServerName)
     }
-    // Static CLIPRDR is opt-in for this route only. Protocol activation grants no
-    // access to phone files; every picker, publication and receive is still explicit.
-    var fileTransferEnabled by remember(endpoint) { mutableStateOf(false) }
+    // Clipboard-enabled profiles also negotiate file-stream capability; actual
+    // publication and receipt still require an explicit user action in this route.
+    var fileTransferEnabled by remember(endpoint, device.clipboardSync) {
+        mutableStateOf(device.clipboardSync)
+    }
     // Ephemeral consent only: never persisted in the profile or restored from a route argument.
     var sharedDriveMode by remember(endpoint) { mutableStateOf(initialSharedDriveMode) }
     var showDriveStatus by remember(endpoint) { mutableStateOf(false) }
@@ -422,7 +427,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                             connectionEndpoint.host, connectionEndpoint.port, connectionUsername, connectionPassword,
                             connectionDomain, connectionEndpoint.effectiveServerName, size.width, size.height,
                             touch, compatibility, expectedFingerprint.orEmpty(),
-                            fileTransferEnabled = connectionFileTransferEnabled,
+                            fileTransferEnabled = connectionFileTransferEnabled || device.clipboardSync,
                             sharedDriveMode = grantedMode,
                             hardwareDecode = hwDecode && !compatibility,
                             clipboardSync = device.clipboardSync,
@@ -708,10 +713,18 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     }
 
     fun shareSelectedRemoteFiles() {
+        if (!device.clipboardSync) {
+            android.widget.Toast.makeText(
+                context, context.getString(R.string.quick_share_clipboard_disabled), android.widget.Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
         val controller = transferController
         if (controller == null) {
             android.widget.Toast.makeText(
-                context, context.getString(R.string.quick_share_transfer_disabled), android.widget.Toast.LENGTH_SHORT
+                context,
+                transferSetupError.ifBlank { context.getString(R.string.transfer_check_error) },
+                android.widget.Toast.LENGTH_SHORT
             ).show()
             return
         }
@@ -773,9 +786,6 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                     android.widget.Toast.makeText(context, exportError, android.widget.Toast.LENGTH_LONG).show()
                     return@launch
                 }
-                android.widget.Toast.makeText(
-                    context, context.getString(R.string.quick_share_transferred, file.name), android.widget.Toast.LENGTH_SHORT
-                ).show()
             }
         }
     }
@@ -861,12 +871,20 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                             view.setPointerMode(pointerMode)
                             view.setTwoFingerTapAction(appSettings.twoFingerTapAction)
                             view.setGestureSettings(appSettings.twoFingerScrollSensitivity, appSettings.rightClickTriggerMode, appSettings.rightClickHoldDelayMs, appSettings.lockViewportZoom)
+                            view.setKeyboardViewportState(
+                                appSettings.keyboardViewportMode == "FIXED_SCROLLABLE",
+                                imeHeightPx
+                            )
                             view.setLogicalViewport(viewportSize.width, viewportSize.height)
                         } },
                         update = {
                             it.setPointerMode(pointerMode)
                             it.setTwoFingerTapAction(appSettings.twoFingerTapAction)
                             it.setGestureSettings(appSettings.twoFingerScrollSensitivity, appSettings.rightClickTriggerMode, appSettings.rightClickHoldDelayMs, appSettings.lockViewportZoom)
+                            it.setKeyboardViewportState(
+                                appSettings.keyboardViewportMode == "FIXED_SCROLLABLE",
+                                imeHeightPx
+                            )
                             it.setLogicalViewport(viewportSize.width, viewportSize.height)
                         },
                         modifier = Modifier.fillMaxSize()
