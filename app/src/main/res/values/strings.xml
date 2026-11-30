@@ -388,7 +388,7 @@ RDP passwords are not sent and the legacy cloud file is untouched. Import preser
     <string name="alternate_shell_logon_guidance">Windows launches Alternate Shell only at a fresh sign-in. If this account previously opened the full desktop, Sign Out of Windows first (Disconnect is not enough), then connect again.</string>
     <string name="remote_app_server_guidance">Windows 10/11 Pro and some VPS editions block RAIL by default. On the target Windows PC, enable fDisabledAllowList in TSAppAllowList using the admin command below.</string>
     <string name="copy_remote_app_enable_command">Copy server enable command</string>
-    <string name="remote_app_enable_command">reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Terminal Server\TSAppAllowList" /v fDisabledAllowList /t REG_DWORD /d 1 /f</string>
+    <string name="remote_app_enable_command">reg add \"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Terminal Server\\TSAppAllowList\" /v fDisabledAllowList /t REG_DWORD /d 1 /f</string>
     <string name="remote_app_program">Application program</string>
     <string name="remote_app_args">Command-line arguments</string>
     <string name="remote_app_workdir">Working directory</string>

@@ -24,6 +24,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.rdp.sync.ui.designsystem.motion.pressFeedback
@@ -62,7 +63,9 @@ fun SDeckToggleRow(
         Text(
             text = label,
             style = SDeckType.body.copy(color = if (enabled) c.textPrimary else c.textTertiary),
-            modifier = Modifier.weight(1f).padding(end = SDeckSpace.s16)
+            modifier = Modifier.weight(1f).padding(end = 12.dp),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
         
         CustomSwitch(checked = checked, enabled = enabled)

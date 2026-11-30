@@ -841,6 +841,14 @@ static UINT rail_server_execute_result(RailClientContext* rail,
     if (s->wake_event) SetEvent(s->wake_event);
     return CHANNEL_RC_OK;
 }
+static BOOL pre_connect_fail(RdpSession* session, const char* step) {
+    if (session) {
+        char diagnostic[160];
+        snprintf(diagnostic, sizeof(diagnostic), "connection=pre-connect:%s", step);
+        s_diag(session, diagnostic);
+    }
+    return FALSE;
+}
 static BOOL build_alternate_shell_command(const char* configured_program, const char* args,
                                           char* command, size_t command_size) {
     char program_buffer[1024];
@@ -920,56 +928,60 @@ static BOOL build_alternate_shell_command(const char* configured_program, const 
 static BOOL pre_connect(freerdp* instance) {
     RdpSession* s = s_from_ctx(instance->context);
     rdpSettings* settings = instance->context->settings;
-    if (s) {
-        s_diag(s, "connection=pre-connect");
-        if (!freerdp_settings_set_bool(settings, FreeRDP_RemoteApplicationMode, FALSE) ||
-            !freerdp_settings_set_string(settings, FreeRDP_AlternateShell, NULL) ||
-            !freerdp_settings_set_string(settings, FreeRDP_ShellWorkingDirectory, NULL) ||
-            !freerdp_settings_set_string(settings, FreeRDP_RemoteApplicationProgram, NULL) ||
-            !freerdp_settings_set_string(settings, FreeRDP_RemoteApplicationCmdLine, NULL) ||
-            !freerdp_settings_set_string(settings, FreeRDP_RemoteApplicationWorkingDir, NULL) ||
-            !freerdp_settings_set_bool(settings, FreeRDP_RemoteApplicationExpandCmdLine, FALSE) ||
-            !freerdp_settings_set_bool(settings, FreeRDP_RemoteApplicationExpandWorkingDir, FALSE))
-            return FALSE;
-
-        if (strcmp(s->launch_mode, "ALTERNATE_SHELL") == 0 && s->remote_app_program[0]) {
-            char resolved_shell_command[32768];
-            if (!build_alternate_shell_command(s->remote_app_program, s->remote_app_args,
-                    resolved_shell_command, sizeof(resolved_shell_command)) ||
-                !freerdp_settings_set_string(settings, FreeRDP_AlternateShell, resolved_shell_command) ||
-                (s->remote_app_workdir[0] &&
-                 !freerdp_settings_set_string(settings, FreeRDP_ShellWorkingDirectory, s->remote_app_workdir)))
-                return FALSE;
-        } else if (strcmp(s->launch_mode, "REMOTE_APP") == 0 && s->remote_app_program[0]) {
-            if (!freerdp_settings_set_bool(settings, FreeRDP_RemoteApplicationMode, TRUE) ||
-                !freerdp_settings_set_string(settings, FreeRDP_RemoteApplicationProgram, s->remote_app_program) ||
-                !freerdp_settings_set_string(settings, FreeRDP_RemoteApplicationCmdLine,
-                    s->remote_app_args[0] ? s->remote_app_args : NULL) ||
-                !freerdp_settings_set_string(settings, FreeRDP_RemoteApplicationWorkingDir,
-                    s->remote_app_workdir[0] ? s->remote_app_workdir : NULL) ||
-                !freerdp_settings_set_bool(settings, FreeRDP_RemoteApplicationExpandCmdLine, TRUE) ||
-                !freerdp_settings_set_bool(settings, FreeRDP_RemoteApplicationExpandWorkingDir, TRUE))
-                return FALSE;
-        }
-        if (!freerdp_settings_set_uint32(settings, FreeRDP_ColorPointerCacheSize, 128) ||
-            !freerdp_settings_set_uint32(settings, FreeRDP_PointerCacheSize, 128) ||
-            !freerdp_settings_set_uint32(settings, FreeRDP_LargePointerFlag,
-                LARGE_POINTER_FLAG_96x96 | LARGE_POINTER_FLAG_384x384) ||
-            !freerdp_settings_set_bool(settings, FreeRDP_SupportDisplayControl, s->disp_state != -1))
-            return FALSE;
-        if (instance->ReceiveChannelData != receive_channel_data) {
-            s->receive_channel_data = instance->ReceiveChannelData;
-            instance->ReceiveChannelData = receive_channel_data;
-        }
+    if (!s) return FALSE;
+    s_diag(s, "connection=pre-connect:settings");
+    if (strcmp(s->launch_mode, "ALTERNATE_SHELL") == 0 && s->remote_app_program[0]) {
+        char resolved_shell_command[32768];
+        if (!freerdp_settings_set_bool(settings, FreeRDP_RemoteApplicationMode, FALSE))
+            return pre_connect_fail(s, "settings:alternate-shell-mode");
+        if (!build_alternate_shell_command(s->remote_app_program, s->remote_app_args,
+                resolved_shell_command, sizeof(resolved_shell_command)))
+            return pre_connect_fail(s, "settings:alternate-shell-command");
+        if (!freerdp_settings_set_string(settings, FreeRDP_AlternateShell, resolved_shell_command))
+            return pre_connect_fail(s, "settings:alternate-shell");
+        if (s->remote_app_workdir[0] &&
+            !freerdp_settings_set_string(settings, FreeRDP_ShellWorkingDirectory, s->remote_app_workdir))
+            return pre_connect_fail(s, "settings:shell-working-directory");
+    } else if (strcmp(s->launch_mode, "REMOTE_APP") == 0 && s->remote_app_program[0]) {
+        if (!freerdp_settings_set_bool(settings, FreeRDP_RemoteApplicationMode, TRUE))
+            return pre_connect_fail(s, "settings:remote-app-mode");
+        if (!freerdp_settings_set_string(settings, FreeRDP_RemoteApplicationProgram, s->remote_app_program))
+            return pre_connect_fail(s, "settings:remote-app-program");
+        if (s->remote_app_args[0] &&
+            !freerdp_settings_set_string(settings, FreeRDP_RemoteApplicationCmdLine, s->remote_app_args))
+            return pre_connect_fail(s, "settings:remote-app-command-line");
+        if (s->remote_app_workdir[0] &&
+            !freerdp_settings_set_string(settings, FreeRDP_RemoteApplicationWorkingDir, s->remote_app_workdir))
+            return pre_connect_fail(s, "settings:remote-app-working-directory");
+        if (!freerdp_settings_set_bool(settings, FreeRDP_RemoteApplicationExpandCmdLine, TRUE))
+            return pre_connect_fail(s, "settings:remote-app-expand-command-line");
+        if (!freerdp_settings_set_bool(settings, FreeRDP_RemoteApplicationExpandWorkingDir, TRUE))
+            return pre_connect_fail(s, "settings:remote-app-expand-working-directory");
     }
-    if (PubSub_SubscribeChannelConnected(instance->context->pubSub, channel_connected) != CHANNEL_RC_OK ||
-        PubSub_SubscribeChannelDisconnected(instance->context->pubSub, channel_disconnected) != CHANNEL_RC_OK)
-        return FALSE;
+    if (!freerdp_settings_set_uint32(settings, FreeRDP_ColorPointerCacheSize, 128))
+        return pre_connect_fail(s, "settings:color-pointer-cache");
+    if (!freerdp_settings_set_uint32(settings, FreeRDP_PointerCacheSize, 128))
+        return pre_connect_fail(s, "settings:pointer-cache");
+    if (!freerdp_settings_set_uint32(settings, FreeRDP_LargePointerFlag,
+            LARGE_POINTER_FLAG_96x96 | LARGE_POINTER_FLAG_384x384))
+        return pre_connect_fail(s, "settings:large-pointer");
+    if (!freerdp_settings_set_bool(settings, FreeRDP_SupportDisplayControl, s->disp_state != -1))
+        return pre_connect_fail(s, "settings:display-control");
+    if (instance->ReceiveChannelData != receive_channel_data) {
+        s->receive_channel_data = instance->ReceiveChannelData;
+        instance->ReceiveChannelData = receive_channel_data;
+    }
+    s_diag(s, "connection=pre-connect:channels");
+    if (PubSub_SubscribeChannelConnected(instance->context->pubSub, channel_connected) != CHANNEL_RC_OK)
+        return pre_connect_fail(s, "channels:connected-subscription");
+    if (PubSub_SubscribeChannelDisconnected(instance->context->pubSub, channel_disconnected) != CHANNEL_RC_OK)
+        return pre_connect_fail(s, "channels:disconnected-subscription");
     rdpAutoDetect* autodetect = autodetect_get(instance->context);
     if (autodetect) autodetect->NetworkCharacteristicsResult = network_characteristics;
     /* FreeRDP 3.32's common ClientNew installs LoadChannels. Core calls it via
      * utils_reload_channels after settings validation; loading here as well
      * duplicates/mutates addin arguments and can enable unwanted audio flags. */
+    s_diag(s, "connection=pre-connect:ready");
     return TRUE;
 }
 static BOOL post_connect(freerdp* instance) {

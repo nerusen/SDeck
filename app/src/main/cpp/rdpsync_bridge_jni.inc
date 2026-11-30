@@ -249,6 +249,26 @@ JNIEXPORT void JNICALL Java_com_rdp_sync_network_RdpConnector_nativeSetLibDir(JN
     /* FreeRDP uses WinPR's WITH_INTERNAL_MD4 implementation. Do not cast raw
      * MD4_CTX functions to EVP_MD_CTX callbacks: those structures are unrelated. */
 }
+static BOOL normalize_remote_app_program(const char* configured, char* normalized, size_t size) {
+    if (!configured || !configured[0] || !normalized || size == 0) return FALSE;
+    const char* name = configured;
+    const char* separator = strrchr(name, '\\');
+    const char* forward_separator = strrchr(name, '/');
+    if (forward_separator && (!separator || forward_separator > separator)) separator = forward_separator;
+    const char* extension = strrchr(separator ? separator + 1 : name, '.');
+    const BOOL explicit_path = strchr(name, '\\') || strchr(name, '/');
+    const BOOL explicit_executable = extension && strcasecmp(extension, ".exe") == 0;
+    const char* alias = name;
+    if (!strncmp(name, "||", 2) || explicit_path || explicit_executable) {
+        const int length = snprintf(normalized, size, "%s", name);
+        return length >= 0 && (size_t)length < size;
+    }
+    if (!strcasecmp(name, "code")) alias = "code";
+    else if (!strcasecmp(name, "chrome")) alias = "chrome";
+    else if (!strcasecmp(name, "msedge")) alias = "msedge";
+    const int length = snprintf(normalized, size, "||%s", alias);
+    return length >= 0 && (size_t)length < size;
+}
 static jint rdpsync_native_connect(
     JNIEnv* env, jobject obj, jstring jhost, jint port, jstring juser, jstring jpassword,
     jstring jdomain, jstring jserver_name, jint width, jint height, jboolean touch, jboolean compatibility,
@@ -339,13 +359,9 @@ static jint rdpsync_native_connect(
     }
     snprintf(session->launch_mode, sizeof(session->launch_mode), "%s", launch_mode ? launch_mode : "DESKTOP");
     const char* configured_program = remote_app_program ? remote_app_program : "";
-    if (!strcmp(session->launch_mode, "REMOTE_APP") && configured_program[0] &&
-        strncmp(configured_program, "||", 2) != 0 &&
-        !strchr(configured_program, '\\') && !strchr(configured_program, '/') &&
-        !strcasestr(configured_program, ".exe")) {
-        const int length = snprintf(session->remote_app_program,
-            sizeof(session->remote_app_program), "||%s", configured_program);
-        if (length < 0 || (size_t)length >= sizeof(session->remote_app_program)) {
+    if (!strcmp(session->launch_mode, "REMOTE_APP") && configured_program[0]) {
+        if (!normalize_remote_app_program(configured_program, session->remote_app_program,
+                sizeof(session->remote_app_program))) {
             session_destroy(session);
             goto failure;
         }

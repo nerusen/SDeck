@@ -380,7 +380,7 @@
     <string name="alternate_shell_logon_guidance">Windows 仅会在新登录时启动 Alternate Shell。如果此帐户之前打开过完整桌面，请先在 Windows 中“注销”（仅断开连接不够），然后重新连接。</string>
     <string name="remote_app_server_guidance">Windows 10/11 Pro 和部分 VPS 默认会阻止 RAIL。请在目标 Windows 电脑上使用下方管理员命令，在 TSAppAllowList 中启用 fDisabledAllowList。</string>
     <string name="copy_remote_app_enable_command">复制服务器启用命令</string>
-    <string name="remote_app_enable_command">reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Terminal Server\TSAppAllowList" /v fDisabledAllowList /t REG_DWORD /d 1 /f</string>
+    <string name="remote_app_enable_command">reg add \"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Terminal Server\\TSAppAllowList\" /v fDisabledAllowList /t REG_DWORD /d 1 /f</string>
     <string name="remote_app_program">应用程序</string>
     <string name="remote_app_args">命令行参数</string>
     <string name="remote_app_workdir">工作目录</string>
