@@ -358,9 +358,9 @@ RDP passwords are not sent and the legacy cloud file is untouched. Import preser
     <string name="gesture_double_tap_title">Double tap</string>
     <string name="gesture_double_tap_desc">Double left click to open files and folders.</string>
     <string name="gesture_hold_title">1-finger hold</string>
-    <string name="gesture_hold_desc">Right-click for the context menu. Choose On Hold or On Release and adjust the hold delay in milliseconds in General settings.</string>
+    <string name="gesture_hold_desc">Right-click for the context menu in On Hold mode. In On Release mode, stationary hold then release fires Right Click.</string>
     <string name="gesture_hold_drag_title">1-finger hold + drag</string>
-    <string name="gesture_hold_drag_desc">Standard left-button drag for text highlighting, desktop box selection, and dragging items.</string>
+    <string name="gesture_hold_drag_desc">In On Release mode, hold past the delay, then drag for standard left-button selection or item dragging. On Hold mode fires Right Click on a stationary hold and uses Double-tap + Hold + Drag for precision resize.</string>
     <string name="gesture_precision_drag_title">1-finger double-tap + hold + drag</string>
     <string name="gesture_precision_drag_desc">Precision Resize: a damped, axis-locked drag for resizing VS Code sidebars, panels, and window borders.</string>
     <string name="gesture_two_tap_title">2-finger tap</string>

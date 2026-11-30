@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import android.content.Intent
 import android.util.Log
+import android.view.inputmethod.InputMethodManager
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
@@ -35,6 +36,20 @@ class MainActivity : ComponentActivity() {
         private set
     var isDisconnectDialogOpen = false
         private set
+    var isSoftKeyboardVisible = false
+        private set
+
+    fun setSoftKeyboardVisible(visible: Boolean) {
+        isSoftKeyboardVisible = visible
+        if (!visible) hideSoftKeyboard()
+    }
+
+    fun hideSoftKeyboard() {
+        val view = currentFocus ?: window.decorView
+        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
+            .hideSoftInputFromWindow(view.windowToken, 0)
+        if (!isSoftKeyboardVisible) view.clearFocus()
+    }
 
     fun updateRdpSessionPipState(connected: Boolean, width: Int, height: Int, disconnectDialogOpen: Boolean) {
         isRdpSessionConnected = connected
@@ -84,12 +99,22 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) com.rdp.sync.network.RdpConnector.readAndSendAndroidClipboard(applicationContext)
+        if (hasFocus) {
+            com.rdp.sync.network.RdpConnector.readAndSendAndroidClipboard(applicationContext)
+            if (!isSoftKeyboardVisible) hideSoftKeyboard()
+        }
     }
 
     override fun onResume() {
         super.onResume()
         updatePictureInPictureParams()
+        if (!isSoftKeyboardVisible) hideSoftKeyboard()
+    }
+
+    override fun onPause() {
+        if (isSoftKeyboardVisible) setSoftKeyboardVisible(false)
+        hideSoftKeyboard()
+        super.onPause()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

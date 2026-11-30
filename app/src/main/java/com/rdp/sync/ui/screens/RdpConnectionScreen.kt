@@ -299,6 +299,12 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
             desktopView?.hideKeyboard()
         }
     }
+    LaunchedEffect(imeHeightPx) {
+        if (imeHeightPx == 0 && imeVisible) {
+            imeVisible = false
+            desktopView?.hideKeyboard()
+        }
+    }
     fun setPointerMode(trackpad: Boolean) {
         pointerMode = trackpad
         val inputMode = if (trackpad) "TRACKPAD" else "DIRECT_TOUCH"
@@ -321,6 +327,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 if (hasFocus) {
                     RdpConnector.readAndSendAndroidClipboard(context)
                     if (!imeVisible) {
+                        localView.clearFocus()
                         (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
                             .hideSoftInputFromWindow(localView.windowToken, 0)
                     }
@@ -339,6 +346,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     DisposableEffect(lifecycleOwner, localView) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME && !imeVisible) {
+                localView.clearFocus()
                 (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
                     .hideSoftInputFromWindow(localView.windowToken, 0)
             }
@@ -363,6 +371,18 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
             if (event == Lifecycle.Event.ON_PAUSE) {
                 modifierState.releaseAll()
                 input.releasePressedInputs()
+                imeVisible = false
+                desktopView?.hideKeyboard()
+                (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+                    .hideSoftInputFromWindow(localView.windowToken, 0)
+                localView.clearFocus()
+            } else if (event == Lifecycle.Event.ON_STOP) {
+                imeVisible = false
+                desktopView?.hideKeyboard()
+            } else if (event == Lifecycle.Event.ON_RESUME && !imeVisible) {
+                localView.clearFocus()
+                (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+                    .hideSoftInputFromWindow(localView.windowToken, 0)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -865,7 +885,10 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                                 it,
                                 input,
                                 modifierState,
-                                onSoftKeyboardVisibilityChanged = { visible -> imeVisible = visible }
+                                onSoftKeyboardVisibilityChanged = { visible ->
+                                    imeVisible = visible
+                                    (activity as? MainActivity)?.setSoftKeyboardVisible(visible)
+                                }
                             ).also { view ->
                             desktopView = view
                             view.setPointerMode(pointerMode)
