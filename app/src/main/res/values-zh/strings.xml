@@ -89,7 +89,7 @@
     <string name="connect_missing_password">此配置未包含密码。请返回编辑设备，输入密码后再连接。</string>
     <string name="connect_locked_password">保存的凭据无法解密。请返回编辑设备，重新输入密码后再连接。</string>
     <string name="connect_invalid_endpoint">连接地址或服务器名称无效，无法安全验证证书。</string>
-    <string name="status_remote_app_server_rejected">服务器拒绝了 RemoteApp（Windows Pro 请改用“单应用 / Alternate Shell”模式，而不要使用 RAIL）</string>
+    <string name="status_remote_app_server_rejected">服务器拒绝了 RemoteApp：请在 Windows Pro/Server 注册表中启用 TSAppAllowList（fDisabledAllowList=1），并允许此应用。</string>
     <string name="status_server_signed_out">服务器已注销此会话</string>
     <string name="connecting_size">正在连接（%1$d × %2$d）…</string>
     <string name="input_busy">输入队列繁忙，已安全释放按键。请重新操作。</string>
@@ -377,6 +377,10 @@
     <string name="launch_full_desktop">完整桌面</string>
     <string name="launch_alternate_shell">单应用（Alternate Shell）</string>
     <string name="launch_remote_app">远程应用（RAIL）</string>
+    <string name="alternate_shell_logon_guidance">Windows 仅会在新登录时启动 Alternate Shell。如果此帐户之前打开过完整桌面，请先在 Windows 中“注销”（仅断开连接不够），然后重新连接。</string>
+    <string name="remote_app_server_guidance">Windows 10/11 Pro 和部分 VPS 默认会阻止 RAIL。请在目标 Windows 电脑上使用下方管理员命令，在 TSAppAllowList 中启用 fDisabledAllowList。</string>
+    <string name="copy_remote_app_enable_command">复制服务器启用命令</string>
+    <string name="remote_app_enable_command">reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Terminal Server\TSAppAllowList" /v fDisabledAllowList /t REG_DWORD /d 1 /f</string>
     <string name="remote_app_program">应用程序</string>
     <string name="remote_app_args">命令行参数</string>
     <string name="remote_app_workdir">工作目录</string>

@@ -116,7 +116,7 @@ internal object UiMessages {
 
     fun text(context: Context, value: String): String {
         when (value) {
-            "Server rejected RemoteApp (Windows Pro requires 'Single app / Alternate Shell' mode instead of RAIL)" ->
+            "Server rejected RemoteApp: enable TSAppAllowList (fDisabledAllowList=1) in the Windows Pro/Server registry and allow the application." ->
                 return context.getString(R.string.status_remote_app_server_rejected)
             "Server signed out of the session" ->
                 return context.getString(R.string.status_server_signed_out)

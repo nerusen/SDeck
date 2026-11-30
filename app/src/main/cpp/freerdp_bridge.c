@@ -836,61 +836,117 @@ static UINT rail_server_execute_result(RailClientContext* rail,
     snprintf(diagnostic, sizeof(diagnostic), "remote-app=server-rejected-exec-result-%u-raw-0x%08x",
         (unsigned)result->execResult, (unsigned)result->rawResult);
     s_diag(s, diagnostic);
-    s_error(s, "Server rejected RemoteApp (Windows Pro requires 'Single app / Alternate Shell' mode instead of RAIL)");
+    s_error(s, "Server rejected RemoteApp: enable TSAppAllowList (fDisabledAllowList=1) in the Windows Pro/Server registry and allow the application.");
     atomic_store(&s->terminating, 1);
     if (s->wake_event) SetEvent(s->wake_event);
     return CHANNEL_RC_OK;
+}
+static BOOL build_alternate_shell_command(const char* configured_program, const char* args,
+                                          char* command, size_t command_size) {
+    char program_buffer[1024];
+    char code_args[4096];
+    const char* program = configured_program;
+    size_t program_length = strlen(program);
+    if (program_length >= 2 && program[0] == '"' && program[program_length - 1] == '"') {
+        if (program_length - 2 >= sizeof(program_buffer)) return FALSE;
+        memcpy(program_buffer, program + 1, program_length - 2);
+        program_buffer[program_length - 2] = '\0';
+        program = program_buffer;
+    }
+    if (!program[0] || strpbrk(program, "\"%\r\n")) return FALSE;
+
+    char alias[1024];
+    const size_t alias_length = strlen(program);
+    if (alias_length >= sizeof(alias)) return FALSE;
+    memcpy(alias, program, alias_length + 1);
+    char* extension = strrchr(alias, '.');
+    if (extension && strcasecmp(extension, ".exe") == 0) *extension = '\0';
+    const BOOL is_bare_name = !strchr(program, '\\') && !strchr(program, '/');
+
+    int length = -1;
+    if (is_bare_name && (!strcasecmp(alias, "code") || !strcasecmp(alias, "vscode"))) {
+        const int arg_length = snprintf(code_args, sizeof(code_args), "--new-window%s%s",
+            args[0] ? " " : "", args);
+        if (arg_length < 0 || (size_t)arg_length >= sizeof(code_args)) return FALSE;
+        length = snprintf(command, command_size,
+            "cmd.exe /c if exist \"%%LOCALAPPDATA%%\\Programs\\Microsoft VS Code\\Code.exe\" "
+            "(start \"\" /wait \"%%LOCALAPPDATA%%\\Programs\\Microsoft VS Code\\Code.exe\" %s) "
+            "else (start \"\" /wait \"C:\\Program Files\\Microsoft VS Code\\Code.exe\" %s)",
+            code_args, code_args);
+    } else if (is_bare_name && !strcasecmp(alias, "chrome")) {
+        length = snprintf(command, command_size,
+            "cmd.exe /c if exist \"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe\" "
+            "(start \"\" /wait \"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe\"%s%s) "
+            "else (start \"\" /wait \"%%LOCALAPPDATA%%\\Google\\Chrome\\Application\\chrome.exe\"%s%s)",
+            args[0] ? " " : "", args, args[0] ? " " : "", args);
+    } else if (is_bare_name && (!strcasecmp(alias, "msedge") || !strcasecmp(alias, "edge"))) {
+        length = snprintf(command, command_size,
+            "cmd.exe /c if exist \"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe\" "
+            "(start \"\" /wait \"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe\"%s%s) "
+            "else (start \"\" /wait \"C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe\"%s%s)",
+            args[0] ? " " : "", args, args[0] ? " " : "", args);
+    } else if (is_bare_name && !strcasecmp(alias, "explorer")) {
+        length = snprintf(command, command_size, "explorer.exe");
+    } else if (is_bare_name && !strcasecmp(alias, "cmd")) {
+        length = snprintf(command, command_size, "cmd.exe /k%s%s", args[0] ? " " : "", args);
+    } else if (is_bare_name && !strcasecmp(alias, "powershell")) {
+        length = snprintf(command, command_size, "cmd.exe /k powershell.exe%s%s",
+            args[0] ? " " : "", args);
+    } else if (is_bare_name) {
+        length = snprintf(command, command_size,
+            "cmd.exe /c if exist \"%%SystemRoot%%\\System32\\%s\" "
+            "start \"\" /wait \"%%SystemRoot%%\\System32\\%s\"%s%s"
+            " & if not exist \"%%SystemRoot%%\\System32\\%s\" if exist \"%%ProgramFiles%%\\%s\" "
+            "start \"\" /wait \"%%ProgramFiles%%\\%s\"%s%s"
+            " & if not exist \"%%SystemRoot%%\\System32\\%s\" if not exist \"%%ProgramFiles%%\\%s\" "
+            "if exist \"%%ProgramFiles(x86)%%\\%s\" start \"\" /wait \"%%ProgramFiles(x86)%%\\%s\"%s%s"
+            " & if not exist \"%%SystemRoot%%\\System32\\%s\" if not exist \"%%ProgramFiles%%\\%s\" "
+            "if not exist \"%%ProgramFiles(x86)%%\\%s\" if exist \"%%LOCALAPPDATA%%\\Programs\\%s\" "
+            "start \"\" /wait \"%%LOCALAPPDATA%%\\Programs\\%s\"%s%s"
+            " & if not exist \"%%SystemRoot%%\\System32\\%s\" if not exist \"%%ProgramFiles%%\\%s\" "
+            "if not exist \"%%ProgramFiles(x86)%%\\%s\" if not exist \"%%LOCALAPPDATA%%\\Programs\\%s\" "
+            "start \"\" /wait \"%s\"%s%s",
+            program, program, args[0] ? " " : "", args,
+            program, program, program, args[0] ? " " : "", args,
+            program, program, program, program, args[0] ? " " : "", args,
+            program, program, program, program, program, args[0] ? " " : "", args,
+            program, program, program, program, program, args[0] ? " " : "", args);
+    } else {
+        length = snprintf(command, command_size, "cmd.exe /c start \"\" /wait \"%s\"%s%s",
+            program, args[0] ? " " : "", args);
+    }
+    return length >= 0 && (size_t)length < command_size;
 }
 static BOOL pre_connect(freerdp* instance) {
     RdpSession* s = s_from_ctx(instance->context);
     rdpSettings* settings = instance->context->settings;
     if (s) {
         s_diag(s, "connection=pre-connect");
+        if (!freerdp_settings_set_bool(settings, FreeRDP_RemoteApplicationMode, FALSE) ||
+            !freerdp_settings_set_string(settings, FreeRDP_AlternateShell, NULL) ||
+            !freerdp_settings_set_string(settings, FreeRDP_ShellWorkingDirectory, NULL) ||
+            !freerdp_settings_set_string(settings, FreeRDP_RemoteApplicationProgram, NULL) ||
+            !freerdp_settings_set_string(settings, FreeRDP_RemoteApplicationCmdLine, NULL) ||
+            !freerdp_settings_set_string(settings, FreeRDP_RemoteApplicationWorkingDir, NULL) ||
+            !freerdp_settings_set_bool(settings, FreeRDP_RemoteApplicationExpandCmdLine, FALSE) ||
+            !freerdp_settings_set_bool(settings, FreeRDP_RemoteApplicationExpandWorkingDir, FALSE))
+            return FALSE;
+
         if (strcmp(s->launch_mode, "ALTERNATE_SHELL") == 0 && s->remote_app_program[0]) {
-            char wrapped_shell[4096];
-            char unquoted_program[1024];
-            const char* program = s->remote_app_program;
-            const size_t program_length = strlen(program);
-            if (program_length >= 2 && program[0] == '"' && program[program_length - 1] == '"') {
-                memcpy(unquoted_program, program + 1, program_length - 2);
-                unquoted_program[program_length - 2] = '\0';
-                program = unquoted_program;
-            }
-            const int is_code_alias = !strcasecmp(program, "code") || !strcasecmp(program, "vscode");
-            const int is_cmd = (!strncasecmp(program, "cmd.exe", 7) &&
-                    (program[7] == '\0' || program[7] == ' ' || program[7] == '\t')) ||
-                (!strncasecmp(program, "cmd", 3) &&
-                    (program[3] == '\0' || program[3] == ' ' || program[3] == '\t'));
-            int shell_length;
-            if (is_cmd) {
-                shell_length = snprintf(wrapped_shell, sizeof(wrapped_shell), "%s%s%s",
-                    program, s->remote_app_args[0] ? " " : "", s->remote_app_args);
-            } else {
-                const char* args = s->remote_app_args;
-                char default_args[2048];
-                if (is_code_alias && !args[0]) args = "--new-window";
-                else if (is_code_alias) {
-                    const int args_length = snprintf(default_args, sizeof(default_args), "--new-window %s", args);
-                    if (args_length < 0 || (size_t)args_length >= sizeof(default_args)) return FALSE;
-                    args = default_args;
-                }
-                shell_length = snprintf(wrapped_shell, sizeof(wrapped_shell),
-                    "cmd.exe /c start \"\" /wait \"%s\"%s%s",
-                    is_code_alias ? "code" : program, args[0] ? " " : "", args);
-            }
-            if (shell_length < 0 || (size_t)shell_length >= sizeof(wrapped_shell)) return FALSE;
-            if (!freerdp_settings_set_string(settings, FreeRDP_AlternateShell, wrapped_shell))
-                return FALSE;
-            if (s->remote_app_workdir[0] &&
-                !freerdp_settings_set_string(settings, FreeRDP_ShellWorkingDirectory, s->remote_app_workdir))
+            char resolved_shell_command[32768];
+            if (!build_alternate_shell_command(s->remote_app_program, s->remote_app_args,
+                    resolved_shell_command, sizeof(resolved_shell_command)) ||
+                !freerdp_settings_set_string(settings, FreeRDP_AlternateShell, resolved_shell_command) ||
+                (s->remote_app_workdir[0] &&
+                 !freerdp_settings_set_string(settings, FreeRDP_ShellWorkingDirectory, s->remote_app_workdir)))
                 return FALSE;
         } else if (strcmp(s->launch_mode, "REMOTE_APP") == 0 && s->remote_app_program[0]) {
             if (!freerdp_settings_set_bool(settings, FreeRDP_RemoteApplicationMode, TRUE) ||
                 !freerdp_settings_set_string(settings, FreeRDP_RemoteApplicationProgram, s->remote_app_program) ||
-                (s->remote_app_args[0] &&
-                 !freerdp_settings_set_string(settings, FreeRDP_RemoteApplicationCmdLine, s->remote_app_args)) ||
-                (s->remote_app_workdir[0] &&
-                 !freerdp_settings_set_string(settings, FreeRDP_RemoteApplicationWorkingDir, s->remote_app_workdir)) ||
+                !freerdp_settings_set_string(settings, FreeRDP_RemoteApplicationCmdLine,
+                    s->remote_app_args[0] ? s->remote_app_args : NULL) ||
+                !freerdp_settings_set_string(settings, FreeRDP_RemoteApplicationWorkingDir,
+                    s->remote_app_workdir[0] ? s->remote_app_workdir : NULL) ||
                 !freerdp_settings_set_bool(settings, FreeRDP_RemoteApplicationExpandCmdLine, TRUE) ||
                 !freerdp_settings_set_bool(settings, FreeRDP_RemoteApplicationExpandWorkingDir, TRUE))
                 return FALSE;

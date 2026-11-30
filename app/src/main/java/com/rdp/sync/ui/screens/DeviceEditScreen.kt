@@ -2,6 +2,7 @@ package com.rdp.sync.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -20,10 +21,13 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.dp
 import com.rdp.sync.R
@@ -65,6 +69,7 @@ fun DeviceEditScreen(
     isSaving: Boolean = false
 ) {
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val app = context.applicationContext as RdpSyncApplication
     val appSettings by app.settingsStore.settings.collectAsState(initial = AppSettings())
 
@@ -634,6 +639,57 @@ fun DeviceEditScreen(
                             onSelect = { launchMode = it },
                             enabled = !isSaving
                         )
+                        if (launchMode == "ALTERNATE_SHELL") {
+                            Box(
+                                Modifier.clip(SDeckShape.control)
+                                    .background(SDeckTheme.colors.surfaceElevated)
+                                    .border(SDeckShape.hairline, SDeckTheme.colors.border, SDeckShape.control)
+                                    .padding(SDeckSpace.s12)
+                            ) {
+                                Text(
+                                    stringResource(R.string.alternate_shell_logon_guidance),
+                                    style = SDeckType.meta.copy(color = SDeckTheme.colors.textSecondary)
+                                )
+                            }
+                        } else if (launchMode == "REMOTE_APP") {
+                            val serverEnableCommand = stringResource(R.string.remote_app_enable_command)
+                            Column(verticalArrangement = Arrangement.spacedBy(SDeckSpace.s8)) {
+                                Box(
+                                    Modifier.clip(SDeckShape.control)
+                                        .background(SDeckTheme.colors.surfaceElevated)
+                                        .border(SDeckShape.hairline, SDeckTheme.colors.border, SDeckShape.control)
+                                        .padding(SDeckSpace.s12)
+                                ) {
+                                    Text(
+                                        stringResource(R.string.remote_app_server_guidance),
+                                        style = SDeckType.meta.copy(color = SDeckTheme.colors.textSecondary)
+                                    )
+                                }
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .clip(SDeckShape.control)
+                                        .background(SDeckTheme.colors.surface)
+                                        .border(SDeckShape.hairline, SDeckTheme.colors.border, SDeckShape.control)
+                                        .clickable(role = Role.Button) {
+                                            clipboardManager.setText(AnnotatedString(serverEnableCommand))
+                                        }
+                                        .padding(horizontal = SDeckSpace.s12, vertical = SDeckSpace.s8),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        Icons.Default.ContentCopy,
+                                        contentDescription = null,
+                                        tint = SDeckTheme.colors.textPrimary
+                                    )
+                                    Spacer(Modifier.width(SDeckSpace.s8))
+                                    Text(
+                                        stringResource(R.string.copy_remote_app_enable_command),
+                                        style = SDeckType.meta.copy(color = SDeckTheme.colors.textPrimary)
+                                    )
+                                }
+                            }
+                        }
                         if (launchMode != "DESKTOP") {
                             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(SDeckSpace.s8)) {
                                 val presets = listOf(
@@ -650,7 +706,9 @@ fun DeviceEditScreen(
                             }
                             SDeckTextField(value = remoteAppProgram, onValueChange = { remoteAppProgram = it }, label = stringResource(R.string.remote_app_program), mono = true, singleLine = true, enabled = !isSaving)
                             SDeckTextField(value = remoteAppArgs, onValueChange = { remoteAppArgs = it }, label = stringResource(R.string.remote_app_args), mono = true, singleLine = true, enabled = !isSaving)
-                            if (launchMode == "ALTERNATE_SHELL") SDeckTextField(value = remoteAppWorkDir, onValueChange = { remoteAppWorkDir = it }, label = stringResource(R.string.remote_app_workdir), mono = true, singleLine = true, enabled = !isSaving)
+                            if (launchMode == "ALTERNATE_SHELL" || launchMode == "REMOTE_APP") {
+                                SDeckTextField(value = remoteAppWorkDir, onValueChange = { remoteAppWorkDir = it }, label = stringResource(R.string.remote_app_workdir), mono = true, singleLine = true, enabled = !isSaving)
+                            }
                         }
                     }
                 }
