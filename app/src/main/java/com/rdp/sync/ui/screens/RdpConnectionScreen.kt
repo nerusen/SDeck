@@ -336,10 +336,6 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
                     .hideSoftInputFromWindow(localView.windowToken, 0)
             }
-            if (event == Lifecycle.Event.ON_PAUSE) {
-                modifierState.releaseAll()
-                input.releasePressedInputs()
-            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -355,6 +351,17 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         keySender = RdpConnector::sendKeyEvent,
         textSender = RdpConnector::sendTextInput
     ) }
+
+    DisposableEffect(lifecycleOwner, modifierState, input) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                modifierState.releaseAll()
+                input.releasePressedInputs()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(settings) { RdpConnector.configureDisplay(settings) }
     LaunchedEffect(endpoint, attempt, credentialsUnavailable) {
