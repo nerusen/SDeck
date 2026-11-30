@@ -11,8 +11,6 @@ import android.content.ClipboardManager
 import android.content.ClipData
 import android.os.Handler
 import android.os.Looper
-import android.net.Uri
-import androidx.documentfile.provider.DocumentFile
 import com.rdp.sync.display.*
 import com.rdp.sync.sharedspace.SharedSpaceListingResult
 import com.rdp.sync.sharedspace.SharedSpaceReadResult
@@ -561,39 +559,21 @@ object RdpConnector {
         filePullScope.launch {
             val savedName = try {
                 var resultName = safeName
-                val treeUri = quickFileFolderUri.takeIf { it.isNotBlank() }?.let(Uri::parse)
-                if (treeUri != null) {
-                    val root = DocumentFile.fromTreeUri(context, treeUri)
-                    if (root != null) {
-                        var copy = 1
-                        while (root.findFile(resultName)?.exists() == true) {
-                            val dot = safeName.lastIndexOf('.')
-                            resultName = if (dot > 0) "${safeName.substring(0, dot)}($copy)${safeName.substring(dot)}"
-                            else "${safeName}($copy)"
-                            copy++
-                        }
-                        val mime = context.contentResolver.getType(treeUri) ?: "application/octet-stream"
-                        val file = root.createFile(mime, resultName)
-                        val stream = file?.let { context.contentResolver.openOutputStream(it.uri) }
-                        stream?.use { it.write(data); it.flush() }
+                val folder = if (quickFileFolderPath.isNotBlank()) java.io.File(quickFileFolderPath)
+                else context.getExternalFilesDir("SDeckTransfer")
+                if (folder != null) {
+                    if (!folder.exists()) folder.mkdirs()
+                    var target = java.io.File(folder, resultName)
+                    var copy = 1
+                    while (target.exists()) {
+                        val dot = safeName.lastIndexOf('.')
+                        val candidate = if (dot > 0) "${safeName.substring(0, dot)}($copy)${safeName.substring(dot)}"
+                        else "${safeName}($copy)"
+                        target = java.io.File(folder, candidate)
+                        copy++
                     }
-                } else {
-                    val folder = if (quickFileFolderPath.isNotBlank()) java.io.File(quickFileFolderPath)
-                    else context.getExternalFilesDir("SDeckTransfer")
-                    if (folder != null) {
-                        if (!folder.exists()) folder.mkdirs()
-                        var target = java.io.File(folder, resultName)
-                        var copy = 1
-                        while (target.exists()) {
-                            val dot = safeName.lastIndexOf('.')
-                            val candidate = if (dot > 0) "${safeName.substring(0, dot)}($copy)${safeName.substring(dot)}"
-                            else "${safeName}($copy)"
-                            target = java.io.File(folder, candidate)
-                            copy++
-                        }
-                        target.outputStream().use { it.write(data) }
-                        resultName = target.name
-                    }
+                    target.outputStream().use { it.write(data) }
+                    resultName = target.name
                 }
                 resultName
             } catch (_: Exception) {
