@@ -113,6 +113,9 @@ object RdpConnector {
     @Volatile private var lastKotlinError: String = ""
     @Volatile private var lastDisconnectErrorCode: Int? = null
     @Volatile private var lastDisconnectReason: String = ""
+    @Volatile private var resolvedTargetWidth = 1280
+    @Volatile private var resolvedTargetHeight = 720
+    @Volatile private var resolvedScaleFactor = 100
     @Volatile private var nativeInitialized = false
     @Volatile private var appContext: Context? = null
     @Volatile var clipboardSyncEnabled = false
@@ -156,6 +159,9 @@ object RdpConnector {
         val reason = lastDisconnectReason
         return "0x%08X%s".format(code, if (reason.isBlank()) "" else " · $reason")
     }
+
+    fun disconnectErrorCodeCaption(): String =
+        lastDisconnectErrorCode?.let { "0x%08X".format(it) }.orEmpty()
 
     /** FreeRDP/WinPR requires a writable HOME even on Android before context creation. */
     @Synchronized fun initialize(context: Context): Boolean {
@@ -216,7 +222,6 @@ object RdpConnector {
 
     private var displaySettings = SessionDisplaySettings()
     private val adaptiveController = AdaptiveQualityController()
-    private val resizeCoordinator = ResizeCoordinator()
     private var renderFrames = 0L
     private var renderCopyNanos = 0L
     private var renderDrawNanos = 0L
@@ -232,7 +237,6 @@ object RdpConnector {
         if (displaySettings == settings) return
         displaySettings = settings
         adaptiveController.reset(settings.quality)
-        resizeCoordinator.reset()
         adaptiveReason = if (settings.adaptive) "等待有效网络测量" else "自适应已关闭"
     }
 
@@ -244,16 +248,7 @@ object RdpConnector {
         renderDrawNanos += drawNanos.coerceAtLeast(0)
     }
 
-    @Synchronized fun resolveDisplay(viewWidth: Int, viewHeight: Int, profileWidth: Int = 1280, profileHeight: Int = 720): DesktopSize =
-        DisplayPolicy.resolve(viewWidth, viewHeight, displaySettings, adaptiveController.quality, profileWidth, profileHeight)
-
-    @Synchronized fun updateDisplay(
-        viewWidth: Int,
-        viewHeight: Int,
-        profileWidth: Int = 1280,
-        profileHeight: Int = 720,
-        scalingPercent: Int = 100
-    ): DisplayStatus {
+    @Synchronized fun updateDisplay(): DisplayStatus {
         val now = SystemClock.elapsedRealtime()
         val stats = safeNative("telemetry", longArrayOf()) { nativeGetTelemetry() }
         val frames = (renderFrames - lastSampleFrames).coerceAtLeast(0)
@@ -267,23 +262,19 @@ object RdpConnector {
         val quality = if (displaySettings.adaptive) adaptiveController.quality else displaySettings.quality
         val actual = if (stats.size >= 10 && stats[8] in 1..4096 && stats[9] in 1..4096)
             DesktopSize(stats[8].toInt(), stats[9].toInt()) else lastDisplayStatus.actual
-        val desired = resolveDisplay(viewWidth, viewHeight, profileWidth, profileHeight)
+        val desired = DesktopSize(resolvedTargetWidth, resolvedTargetHeight)
         val capability = safeNative("displayControl", 0) { nativeGetDisplayControlState() }
-        resizeCoordinator.update(now, desired, actual, capability) {
-            nativeRequestDisplayResize(it.width, it.height, scalingPercent.coerceIn(100, 500))
-        }
         val unsupported = capability < 0 || (capability != 2 && now - connectedAtMillis > 8_000)
         val network = if (sample.networkSampleAgeMillis?.let { it <= 10_000 } == true && sample.rttMillis != null)
             " · RTT ${sample.rttMillis} ms" else if (displaySettings.adaptive) " · 网络测量不可用 / 等待中" else ""
         val resolution = "${actual.width} × ${actual.height}"
         val summary = when {
-            resizeCoordinator.failure != null -> "$resolution · ${resizeCoordinator.failure}"
-            resizeCoordinator.requested != null -> "$resolution → ${resizeCoordinator.requested!!.width} × ${resizeCoordinator.requested!!.height}（等待服务器）"
+            capability == 2 && desired != actual -> "$resolution → ${desired.width} × ${desired.height}（等待服务器）"
             unsupported && desired != actual -> "$resolution · 服务器未启用动态分辨率；重连应用设置"
             else -> "$resolution · ${quality.title}$network" + if (displaySettings.adaptive) " · $adaptiveReason" else ""
         }
-        lastDisplayStatus = DisplayStatus(summary, (unsupported && desired != actual) || resizeCoordinator.failure != null,
-            actual, resizeCoordinator.requested, quality, capability, adaptiveReason)
+        lastDisplayStatus = DisplayStatus(summary, unsupported && desired != actual,
+            actual, null, quality, capability, adaptiveReason)
         return lastDisplayStatus
     }
 
@@ -303,7 +294,9 @@ object RdpConnector {
             resetFrameCache()
             resetCursorState()
             synchronized(this) {
-                resizeCoordinator.reset()
+                resolvedTargetWidth = width
+                resolvedTargetHeight = height
+                resolvedScaleFactor = scalingPercent.coerceIn(100, 500)
                 adaptiveController.reset(displaySettings.quality)
                 connectedAtMillis = SystemClock.elapsedRealtime()
                 renderFrames = 0; renderCopyNanos = 0; renderDrawNanos = 0
@@ -427,6 +420,21 @@ object RdpConnector {
 
     fun getWidth(): Int = safeNative("getWidth", 1280) { nativeGetWidth().coerceIn(1, DisplayPolicy.MAX_DIMENSION) }
     fun getHeight(): Int = safeNative("getHeight", 720) { nativeGetHeight().coerceIn(1, DisplayPolicy.MAX_DIMENSION) }
+
+    @Synchronized fun rotateTargetDisplay(): Boolean {
+        val rotatedWidth = resolvedTargetHeight
+        val rotatedHeight = resolvedTargetWidth
+        val result = safeNative("rotateTargetDisplay", -1) {
+            nativeRequestDisplayResize(rotatedWidth, rotatedHeight, resolvedScaleFactor)
+        }
+        if (result != 0) {
+            Log.w(TAG, "Display rotation request rejected: $result")
+            return false
+        }
+        resolvedTargetWidth = rotatedWidth
+        resolvedTargetHeight = rotatedHeight
+        return true
+    }
 
     fun cursorSnapshot(): CursorSnapshot = synchronized(cursorLock) {
         CursorSnapshot(

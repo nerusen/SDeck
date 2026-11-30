@@ -119,7 +119,7 @@
     <string name="reset_view">复位视图</string>
     <string name="expand_tools">展开会话工具</string>
     <string name="quality_short">画质</string>
-    <string name="trackpad_hint">触控板：滑动移指针，轻点单击，双指轻点右键，双击按住或长按拖动。</string>
+    <string name="trackpad_hint">触控板：滑动移动指针，轻点单击，双指轻点右键；双击按住并拖动可自由进行二维左键拖动。</string>
     <string name="touch_hint">直接触摸：双指轻点右键、双指缩放平移；Linux 下支持双击按住或长按拖动。</string>
     <string name="display_reconnect_summary">%1$s · 点此重连</string>
     <string name="waiting_display">等待显示协商…</string>
@@ -157,7 +157,7 @@
     <string name="adaptive_help">自适应基于实测延迟、带宽和渲染耗时，持续变差才降级，恢复后缓慢提高。缺少测量时不会猜测网速。</string>
     <string name="hardware_decode">H.264 / AVC444 硬件解码（MediaCodec）</string>
     <string name="hardware_decode_help">启用 Android MediaCodec 硬件视频流解码，大幅提升 Ubuntu GNOME 与 Windows 的拖动及滚页帧率。切换后重连生效；若设备芯片不兼容将自动回退软件 RemoteFX。</string>
-    <string name="gesture_help">操作提示：轻点单击，双指轻点右键，双击按住或长按后拖动；双指缩放/平移只改变本地视图。分辨率通过服务器显示控制通道协商。</string>
+    <string name="gesture_help">操作提示：轻点单击，双指轻点右键；双击按住并拖动可自由进行二维左键拖动。双指缩放/平移只改变本地视图。</string>
     <string name="security_help">安全提示：首次连接或证书变化时，必须通过独立渠道核对指纹后授权。这是手动指纹固定（TOFU），不是 CA 身份验证。同步数据可能含凭据，请仅使用受信任的 HTTPS WebDAV。</string>
     <string name="view_diagnostics_full">查看诊断信息</string>
     <string name="certificate_changed">服务器证书已改变</string>
@@ -296,6 +296,8 @@
     <string name="log_level_warning">警告</string>
     <string name="reconnecting">正在重新连接…</string>
     <string name="auto_reconnect_countdown">将在 %1$d 秒后自动重连</string>
+    <string name="reconnecting_to_device">正在重新连接到 %1$s…（第 %2$d 次）</string>
+    <string name="remote_resolution_locked">本次会话将固定使用设备配置中的分辨率和缩放比例。点击“旋转屏幕”可切换方向。</string>
     <string name="reconnect_now">立即重连</string>
     <string name="connection_dropped">连接已断开</string>
     <string name="paste_clipboard_hud">粘贴剪贴板</string>
@@ -341,7 +343,7 @@
     <string name="connect_missing_permissions">缺少权限：%1$s。请在设置中启用这些权限以使用这些重定向。</string>
     <string name="session_running_notification">远程桌面会话正在运行</string>
     <string name="settings_gesture_guide">手势指南与控制</string>
-    <string name="settings_gesture_guide_desc">了解所有触控手势及其配置方式。</string>
+    <string name="settings_gesture_guide_desc">了解所有触控手势，包括自由二维左键拖动和无缝双指滚动。</string>
     <string name="gesture_guide_title">手势指南与控制</string>
     <string name="gesture_guide_intro">远程桌面的触控手势。可在“设置 → 常规 → 手势与输入”中更改可配置操作。</string>
     <string name="gesture_guide_open_controls">打开手势控制</string>
@@ -352,13 +354,13 @@
     <string name="gesture_hold_title">单指按住</string>
     <string name="gesture_hold_desc">右键打开上下文菜单。可在常规设置中选择“按住时”或“松手时”触发，并调整按住时长（毫秒）。</string>
     <string name="gesture_hold_drag_title">单指按住并拖动</string>
-    <string name="gesture_hold_drag_desc">标准左键拖动，用于文本选择、桌面框选和拖动项目。</string>
+    <string name="gesture_hold_drag_desc">“松开时触发”模式下，按住超过延迟后拖动可进行标准左键选择或拖动项目。“按住时触发”模式下，静止按住会触发右键；双击后按住并拖动可自由进行二维左键拖动。</string>
     <string name="gesture_precision_drag_title">单指双击后按住并拖动</string>
-    <string name="gesture_precision_drag_desc">精细调整大小：经过减速和轴向锁定的拖动，可调整 VS Code 侧栏、面板和窗口边框。</string>
+    <string name="gesture_precision_drag_desc">自由二维左键拖动，不锁定方向：可跨行选择段落、拖动浏览器滚动条、移动文件，或拖动和调整窗口大小。</string>
     <string name="gesture_two_tap_title">双指轻点</string>
     <string name="gesture_two_tap_desc">执行已配置的快捷操作：右键点击或切换安卓键盘。</string>
     <string name="gesture_two_drag_title">双指拖动</string>
-    <string name="gesture_two_drag_desc">以纵向 Y、横向 X 或 45° 对角 X+Y 轴向锁定滚动；灵敏度可调。固定视口模式下键盘打开时，纵向拖动改为平移桌面。</string>
+    <string name="gesture_two_drag_desc">单指移动过程中可随时放下第二根手指开始滚动；抬起后可继续触控板移动。支持纵向、横向或对角滚动，并可调整灵敏度。固定视口模式下键盘打开时，纵向拖动改为平移桌面。</string>
     <string name="gesture_pinch_title">双指捏合</string>
     <string name="gesture_pinch_desc">将视口缩放至 1.0x–4.0x。可在快捷操作中使用“锁定缩放”。</string>
     <string name="gesture_three_swipe_title">三指快速向下滑动</string>

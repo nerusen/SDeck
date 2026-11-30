@@ -11,7 +11,9 @@ data class ResolvedDeviceDisplay(val size: DesktopSize, val scalingPercent: Int)
 object DeviceDisplayResolution {
     fun resolve(context: Context, device: Device, settings: AppSettings, landscape: Boolean): ResolvedDeviceDisplay {
         val configured = when (device.resolutionMode) {
-            "MATCH_DEVICE" -> displaySize(context, landscape).let { (it.width to it.height) to 100 }
+            "MATCH_DEVICE" -> displaySize(context, landscape).let {
+                (it.width to it.height) to device.desktopScaleFactor
+            }
             "PROFILE" -> (device.width to device.height) to device.desktopScaleFactor
             else -> defaultSize(context, settings, landscape)
         }

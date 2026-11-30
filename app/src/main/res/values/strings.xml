@@ -127,8 +127,8 @@ RDP passwords are not sent and the legacy cloud file is untouched. Import preser
     <string name="reset_view">Reset view</string>
     <string name="expand_tools">Expand session tools</string>
     <string name="quality_short">Quality</string>
-    <string name="trackpad_hint">Trackpad: slide to move, tap to click, two-finger tap right-click, double-tap &amp; drag or hold to drag.</string>
-    <string name="touch_hint">Direct touch · two-finger tap right-click, pinch to zoom, double-tap &amp; drag or hold to drag on Linux.</string>
+    <string name="trackpad_hint">Trackpad: slide to move, tap to click, two-finger tap right-click, and double-tap + hold + drag for free 2D left-button dragging.</string>
+    <string name="touch_hint">Direct touch · two-finger tap right-click, pinch to zoom, and double-tap + hold + drag for free 2D left-button dragging.</string>
     <string name="display_reconnect_summary">%1$s · reconnect to apply</string>
     <string name="waiting_display">Waiting for display negotiation…</string>
     <string name="transfer_unavailable">File transfer unavailable</string>
@@ -156,6 +156,7 @@ RDP passwords are not sent and the legacy cloud file is untouched. Import preser
     <string name="file_transfer">File transfer</string>
     <string name="clipboard_transfer_help">Clipboard copy/paste for explicitly selected files. Not a shared drive. First use requires a confirmed reconnect; phone directories are not shared.</string>
     <string name="remote_resolution">Remote resolution</string>
+    <string name="remote_resolution_locked">The profile resolution and scaling are fixed for this session. Use Rotate screen to swap orientation.</string>
     <string name="profile_resolution">Saved profile (%1$d × %2$d)</string>
     <string name="remote_resolution_a11y">Remote resolution: %1$s</string>
     <string name="quality_limit">Quality limit</string>
@@ -165,7 +166,7 @@ RDP passwords are not sent and the legacy cloud file is untouched. Import preser
     <string name="adaptive_help">Adaptive quality uses measured latency, bandwidth and render time. It reduces quality only after sustained slowdown, then recovers gradually. It does not guess when measurements are missing.</string>
     <string name="hardware_decode">Hardware H.264 / AVC444 decoding (MediaCodec)</string>
     <string name="hardware_decode_help">Uses Android MediaCodec for smoother 60fps dragging and scrolling on Ubuntu GNOME &amp; Windows. Reconnect to apply; automatically falls back to software RemoteFX if the device decoder is incompatible.</string>
-    <string name="gesture_help">Tap to click, two-finger tap for right-click, double-tap and drag (or hold and move) to drag windows. Pinch and pan change only your local view.</string>
+    <string name="gesture_help">Tap to click, two-finger tap for right-click, and double-tap + hold + drag for free 2D left-button dragging. Pinch and pan change only your local view.</string>
     <string name="security_help">Verify the fingerprint independently before trusting a new or changed certificate. This is manual fingerprint pinning (TOFU), not CA identity validation. Sync may contain credentials; use only trusted HTTPS WebDAV.</string>
     <string name="view_diagnostics_full">View diagnostics</string>
     <string name="certificate_changed">Server certificate changed</string>
@@ -303,6 +304,8 @@ RDP passwords are not sent and the legacy cloud file is untouched. Import preser
     <string name="log_level_off">Off</string>
     <string name="log_level_warning">Warning</string>
     <string name="reconnecting">Reconnecting…</string>
+    <string name="reconnecting_to_device">Reconnecting to %1$s… (attempt #%2$d)</string>
+    <string name="display_rotate_failed">The remote desktop did not accept the rotated resolution.</string>
     <string name="auto_reconnect_countdown">Auto-reconnect in %1$d seconds</string>
     <string name="reconnect_now">Reconnect now</string>
     <string name="connection_dropped">Connection dropped</string>
@@ -349,7 +352,7 @@ RDP passwords are not sent and the legacy cloud file is untouched. Import preser
     <string name="connect_missing_permissions">Missing permissions: %1$s. Enable them in Settings to use these redirections.</string>
     <string name="session_running_notification">Active RDP session</string>
     <string name="settings_gesture_guide">Gesture guide &amp; controls</string>
-    <string name="settings_gesture_guide_desc">Learn every touch gesture and how to configure it.</string>
+    <string name="settings_gesture_guide_desc">Learn every touch gesture, including free 2D left-button drag and seamless two-finger scroll.</string>
     <string name="gesture_guide_title">Gesture guide &amp; controls</string>
     <string name="gesture_guide_intro">Touch gestures for the remote desktop. Change configurable actions in Settings → General → Gestures &amp; Input.</string>
     <string name="gesture_guide_open_controls">Open gesture controls</string>
@@ -360,13 +363,13 @@ RDP passwords are not sent and the legacy cloud file is untouched. Import preser
     <string name="gesture_hold_title">1-finger hold</string>
     <string name="gesture_hold_desc">Right-click for the context menu in On Hold mode. In On Release mode, stationary hold then release fires Right Click.</string>
     <string name="gesture_hold_drag_title">1-finger hold + drag</string>
-    <string name="gesture_hold_drag_desc">In On Release mode, hold past the delay, then drag for standard left-button selection or item dragging. On Hold mode fires Right Click on a stationary hold and uses Double-tap + Hold + Drag for precision resize.</string>
+    <string name="gesture_hold_drag_desc">In On Release mode, hold past the delay, then drag for standard left-button selection or item dragging. On Hold mode fires Right Click on a stationary hold; double-tap + hold + drag performs free 2D left-button dragging.</string>
     <string name="gesture_precision_drag_title">1-finger double-tap + hold + drag</string>
-    <string name="gesture_precision_drag_desc">Precision Resize: a damped, axis-locked drag for resizing VS Code sidebars, panels, and window borders.</string>
+    <string name="gesture_precision_drag_desc">Free 2D left-button drag with no axis lock: sweep across lines to select paragraphs, drag browser scrollbars, move files, or drag and resize windows.</string>
     <string name="gesture_two_tap_title">2-finger tap</string>
     <string name="gesture_two_tap_desc">Run the configured quick action: Right Click or Toggle Android Keyboard.</string>
     <string name="gesture_two_drag_title">2-finger drag</string>
-    <string name="gesture_two_drag_desc">Scroll with a vertical Y, horizontal X, or 45° diagonal X+Y axis lock; sensitivity is adjustable. With the keyboard open in fixed viewport mode, vertical drag pans the desktop instead.</string>
+    <string name="gesture_two_drag_desc">Add a second finger at any time during a one-finger move to start scrolling; lift it to resume trackpad movement. Scroll vertically, horizontally, or diagonally with adjustable sensitivity. With the keyboard open in fixed viewport mode, vertical drag pans the desktop instead.</string>
     <string name="gesture_pinch_title">2-finger pinch</string>
     <string name="gesture_pinch_desc">Zoom the viewport from 1.0x to 4.0x. Zoom Lock is available in Quick Actions.</string>
     <string name="gesture_three_swipe_title">3-finger fast swipe down</string>

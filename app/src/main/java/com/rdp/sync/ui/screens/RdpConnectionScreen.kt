@@ -38,6 +38,7 @@ import android.util.Rational
 import androidx.activity.compose.BackHandler
 import android.net.TrafficStats
 import android.os.Process
+import android.graphics.Bitmap
 import com.rdp.sync.data.SessionHistoryEntity
 import com.rdp.sync.service.RdpSessionForegroundService
 import androidx.activity.ComponentActivity
@@ -88,7 +89,6 @@ import androidx.compose.ui.window.PopupProperties
 import com.rdp.sync.data.Device
 import com.rdp.sync.data.SessionPreviewStore
 import com.rdp.sync.display.DisplayQuality
-import com.rdp.sync.display.ResolutionMode
 import com.rdp.sync.display.SessionDisplaySettings
 import com.rdp.sync.display.DeviceDisplayResolution
 import com.rdp.sync.network.CertificateChallenge
@@ -276,8 +276,10 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     val baselineTx = remember(device.id) { TrafficStats.getUidTxBytes(Process.myUid()).coerceAtLeast(0) }
     var liveRxBytes by remember(device.id) { mutableLongStateOf(0) }
     var liveTxBytes by remember(device.id) { mutableLongStateOf(0) }
-    var autoReconnectCountdown by remember(endpoint, attempt, credentialsUnavailable) { mutableIntStateOf(-1) }
-    var autoReconnectAttempts by remember(endpoint, attempt, credentialsUnavailable) { mutableIntStateOf(0) }
+    var autoReconnectActive by remember(endpoint, credentialsUnavailable) { mutableStateOf(false) }
+    var autoReconnectAttempts by remember(endpoint, credentialsUnavailable) { mutableIntStateOf(0) }
+    var reconnectErrorCaption by remember(endpoint, credentialsUnavailable) { mutableStateOf("") }
+    var reconnectFrame by remember(endpoint, credentialsUnavailable) { mutableStateOf<Bitmap?>(null) }
     var desktopView by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf<RdpDesktopView?>(null) }
     var transferController by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf<TransferController?>(null) }
     var transferSetupError by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf("") }
@@ -429,9 +431,10 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                     }
                 }
                 val profileDisplay = DeviceDisplayResolution.resolve(context, device, connectionAppSettings, targetLandscape)
-                val size = RdpConnector.resolveDisplay(
-                    viewportSize.width, viewportSize.height, profileDisplay.size.width, profileDisplay.size.height
-                )
+                val resolvedTargetWidth = profileDisplay.size.width
+                val resolvedTargetHeight = profileDisplay.size.height
+                val resolvedScaleFactor = profileDisplay.scalingPercent
+                val size = com.rdp.sync.display.DesktopSize(resolvedTargetWidth, resolvedTargetHeight)
                 status = context.getString(R.string.connecting_size, size.width, size.height)
                 val expectedFingerprint = withContext(Dispatchers.IO) { trustStore.fingerprint(connectionEndpoint) }
                 val connectionUsername = device.username
@@ -439,8 +442,6 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 val connectionDomain = device.domain
                 val initialHardwareDecode = latestSettings.hardwareDecode
                 var previouslyConnected = false
-                var initialFastReconnectAttempted = false
-                val initialConnectStartedAt = SystemClock.elapsedRealtime()
                 suspend fun connect(touch: Boolean, compatibility: Boolean, hwDecode: Boolean = initialHardwareDecode) = withContext(Dispatchers.IO) {
                     attemptDriveGrant.connect { grantedMode ->
                         val connected = RdpConnector.connectDevice(
@@ -453,7 +454,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                             clipboardSync = device.clipboardSync,
                             remoteAudio = device.remoteAudio,
                             adminMode = device.adminMode,
-                            scalingPercent = profileDisplay.scalingPercent,
+                            scalingPercent = resolvedScaleFactor,
                             customTransferFolderPath = appSettings.customTransferFolderPath.ifBlank {
                                 context.getExternalFilesDir("SDeckTransfer")?.absolutePath.orEmpty()
                             },
@@ -467,22 +468,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 }
                 if (!connect(true, false, initialHardwareDecode)) {
                     status = withContext(Dispatchers.IO) { RdpConnector.getStatus() }
-                    val transientInitialDrop = status.contains("0x00020006", ignoreCase = true) ||
-                        status.contains("0x00000005", ignoreCase = true)
-                    if (transientInitialDrop && !initialFastReconnectAttempted &&
-                        SystemClock.elapsedRealtime() - initialConnectStartedAt <= 4_000 &&
-                        !userRequestedDisconnect) {
-                        initialFastReconnectAttempted = true
-                        status = context.getString(R.string.connecting_size, size.width, size.height)
-                        connecting = true
-                        delay(400)
-                        if (!connect(true, false, initialHardwareDecode)) {
-                            status = withContext(Dispatchers.IO) { RdpConnector.getStatus() }
-                            connecting = false
-                        }
-                    } else {
-                        connecting = false
-                    }
+                    connecting = false
                     // A rejected TLS handshake may carry a certificate challenge.
                     // Keep its generation alive until an explicit decision/retry.
                 }
@@ -505,34 +491,27 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                     }
                     val challenge = snapshot.third
                     if (challenge != null) {
+                        autoReconnectActive = false
                         connecting = false
                         val proposal = CertificateTrustPolicy.propose(connectionEndpoint, attemptNonce, challenge.snapshot(), expectedFingerprint)
                         if (proposal == null) status = context.getString(R.string.certificate_mismatch)
                         else if (pendingTrust == null && challenge.generation != dismissedCertificateGeneration && trustGuard.isActive()) pendingTrust = proposal
                     }
                     if (isConnected) {
+                        val firstConnection = !previouslyConnected
                         previouslyConnected = true
+                        autoReconnectActive = false
+                        autoReconnectAttempts = 0
+                        reconnectErrorCaption = ""
+                        reconnectFrame = null
                         connecting = false
                         peerIsUnix = withContext(Dispatchers.IO) { RdpConnector.isPeerUnix() }
                         // Task 2: Start foreground service on first successful connection
-                        if (!previouslyConnected) {
+                        if (firstConnection) {
                             RdpSessionForegroundService.start(context.applicationContext, device.name)
                         }
-                        val liveLandscape = when (device.orientationOverride) {
-                            "LANDSCAPE" -> true
-                            "PORTRAIT" -> false
-                            else -> when (connectionAppSettings.sessionOrientation.name) {
-                                "LANDSCAPE" -> true
-                                "PORTRAIT" -> false
-                                else -> configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-                            }
-                        }
-                        val liveProfile = DeviceDisplayResolution.resolve(context, device, connectionAppSettings, liveLandscape)
                         val display = withContext(Dispatchers.IO) {
-                            RdpConnector.updateDisplay(
-                                viewportSize.width, viewportSize.height,
-                                liveProfile.size.width, liveProfile.size.height, liveProfile.scalingPercent
-                            )
+                            RdpConnector.updateDisplay()
                         }
                         displaySummary = display.summary
                         adaptiveReason = display.adaptiveReason
@@ -559,30 +538,16 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                     } else {
                         transferController?.close()
                         transferController = null
-                        val transientInitialDrop = status.contains("0x00020006", ignoreCase = true) ||
-                            status.contains("0x00000005", ignoreCase = true)
-                        if (transientInitialDrop && !initialFastReconnectAttempted && !userRequestedDisconnect &&
-                            SystemClock.elapsedRealtime() - initialConnectStartedAt <= 4_000) {
-                            initialFastReconnectAttempted = true
-                            connecting = true
-                            status = context.getString(R.string.connecting_size, size.width, size.height)
-                            delay(400)
-                            if (isActive && !userRequestedDisconnect &&
-                                !connect(true, false, initialHardwareDecode)) {
-                                status = withContext(Dispatchers.IO) { RdpConnector.getStatus() }
-                                connecting = false
-                            }
-                            continue
-                        }
-                        if (previouslyConnected || status.contains("失败")) {
+                        val intentionalDisconnect = status.contains("Server signed out of the session") ||
+                            status.contains("Server rejected RemoteApp")
+                        if (intentionalDisconnect) autoReconnectActive = false
+                        val certificateFailure = status.contains("证书") ||
+                            status.contains("certificate", ignoreCase = true)
+                        if (!connecting && challenge == null && !certificateFailure &&
+                            !intentionalDisconnect && !userRequestedDisconnect) {
                             connecting = false
-                            // Trigger auto-reconnect on unexpected drop (network switch, etc.)
-                            val intentionalDisconnect = status.contains("Server signed out of the session") ||
-                                status.contains("Server rejected RemoteApp")
-                            if (previouslyConnected && !isConnected && !intentionalDisconnect &&
-                                !userRequestedDisconnect && autoReconnectAttempts < 3 && autoReconnectCountdown < 0) {
-                                autoReconnectCountdown = 3
-                            }
+                            reconnectErrorCaption = RdpConnector.disconnectErrorCodeCaption()
+                            autoReconnectActive = true
                         }
                     }
                     if (challenge == null && !isConnected && !hwFallbackRetried && initialHardwareDecode &&
@@ -593,7 +558,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                         if (permitsAutomaticActivationRetry(connectionSharedDriveMode)) {
                             connecting = true
                             withContext(Dispatchers.IO) { RdpConnector.disconnect() }
-                            connect(true, false, false)
+                            if (!connect(true, false, false)) connecting = false
                         } else {
                             connecting = false
                         }
@@ -604,8 +569,9 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                         if (permitsAutomaticActivationRetry(connectionSharedDriveMode)) {
                             compatibilityRetried = true
                             status = context.getString(R.string.touch_compat_retry)
+                            connecting = true
                             withContext(Dispatchers.IO) { RdpConnector.disconnect() }
-                            connect(false, true, false)
+                            if (!connect(false, true, false)) connecting = false
                         } else {
                             // Reusing a captured grant here could resurrect drive access after a
                             // concurrent Stop sharing. No automatic new drive-enabled generation.
@@ -632,8 +598,9 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     }
     DisposableEffect(input, trustGuard, attemptDriveGrant) { onDispose { attemptDriveGrant.requestRevocation(); trustGuard.invalidate(); input.shutdown() } }
 
-    fun reconnect() {
+    fun reconnect(automatic: Boolean = false) {
         userRequestedDisconnect = false
+        reconnectFrame = desktopView?.getCurrentFrameBitmap() ?: reconnectFrame
         transferController?.close()
         transferController = null
         trustGuard.invalidate()
@@ -641,19 +608,27 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         desktopView?.hideKeyboard()
         input.shutdown()
         isConnected = false
-        autoReconnectCountdown = -1
-        autoReconnectAttempts = 0
+        connecting = true
+        if (!automatic) {
+            autoReconnectActive = false
+            autoReconnectAttempts = 0
+            reconnectErrorCaption = ""
+        }
         attempt++
     }
 
-    LaunchedEffect(autoReconnectCountdown) {
-        if (autoReconnectCountdown > 0) {
-            delay(1000)
-            autoReconnectCountdown--
-        } else if (autoReconnectCountdown == 0 && autoReconnectAttempts < 3) {
-            autoReconnectAttempts++
-            autoReconnectCountdown = -1
-            reconnect()
+    LaunchedEffect(autoReconnectActive, isConnected, connecting, attempt) {
+        if (autoReconnectActive && !isConnected && !connecting) {
+            val backoffMillis = when (autoReconnectAttempts) {
+                0 -> 500L
+                1 -> 1_000L
+                else -> 2_000L
+            }
+            delay(backoffMillis)
+            if (autoReconnectActive && !isConnected && !connecting) {
+                autoReconnectAttempts++
+                reconnect(automatic = true)
+            }
         }
     }
 
@@ -696,6 +671,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
 
     fun exitSession() {
         userRequestedDisconnect = true
+        autoReconnectActive = false
         desktopView?.getCurrentFrameBitmap()?.let { frame ->
             SessionPreviewStore.saveSessionSnapshot(context, device.id, frame)
         }
@@ -721,6 +697,11 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         }
         showDisconnectConfirmDialog = false
         onBack()
+    }
+
+    fun cancelAutoReconnect() {
+        if (!autoReconnectActive) return
+        exitSession()
     }
 
     fun requestExit() {
@@ -878,7 +859,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         },
         desktop = {
             Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-                if (isConnected) {
+                if (isConnected || autoReconnectActive) {
                     AndroidView(
                         factory = {
                             RdpDesktopView(
@@ -891,6 +872,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                                 }
                             ).also { view ->
                             desktopView = view
+                            view.setRetainedFrame(reconnectFrame)
                             view.setPointerMode(pointerMode)
                             view.setTwoFingerTapAction(appSettings.twoFingerTapAction)
                             view.setGestureSettings(appSettings.twoFingerScrollSensitivity, appSettings.rightClickTriggerMode, appSettings.rightClickHoldDelayMs, appSettings.lockViewportZoom)
@@ -912,6 +894,50 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                         },
                         modifier = Modifier.fillMaxSize()
                     )
+                    if (autoReconnectActive) {
+                        Box(
+                            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f)),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = SDeckTheme.colors.surface,
+                                border = BorderStroke(1.dp, SDeckTheme.colors.border),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp)
+                            ) {
+                                Row(
+                                    Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            context.getString(
+                                                R.string.reconnecting_to_device,
+                                                device.name,
+                                                if (connecting) autoReconnectAttempts.coerceAtLeast(1)
+                                                else autoReconnectAttempts + 1
+                                            ),
+                                            style = SDeckType.body.copy(color = SDeckTheme.colors.textPrimary),
+                                            maxLines = 1
+                                        )
+                                        if (reconnectErrorCaption.isNotBlank()) {
+                                            Text(
+                                                reconnectErrorCaption,
+                                                style = SDeckType.meta.copy(color = SDeckTheme.colors.textSecondary),
+                                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+                                            )
+                                        }
+                                    }
+                                    SDeckButton(
+                                        text = context.getString(R.string.disconnect),
+                                        onClick = ::cancelAutoReconnect,
+                                        variant = SDeckButtonVariant.Default
+                                    )
+                                }
+                            }
+                        }
+                    }
                 } else Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (connecting) CircularProgressIndicator()
                     Spacer(Modifier.height(12.dp))
@@ -1012,9 +1038,18 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 onShareFile = ::shareSelectedRemoteFiles,
                 onSendFiles = { openFiles(FileTransferDirection.SEND) },
                 onReceiveFiles = { openFiles(FileTransferDirection.RECEIVE) },
-                onExit = ::requestExit,
+                onExit = if (autoReconnectActive) ::cancelAutoReconnect else ::requestExit,
                 onSharedDrive = ::openSharedDrive,
-                onRotateScreen = rotateScreen,
+                onRotateScreen = {
+                    rotateScreen()
+                    if (!isConnected || !RdpConnector.rotateTargetDisplay()) {
+                        android.widget.Toast.makeText(
+                            context,
+                            context.getString(R.string.display_rotate_failed),
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                },
                 onPictureInPicture = ::enterPictureInPicture
             )
         }
@@ -1054,46 +1089,6 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
             Text(context.getString(R.string.pip_permission_body), style = SDeckType.body.copy(color = SDeckTheme.colors.textPrimary))
         }
     }
-    if (autoReconnectCountdown > 0) {
-        Box(
-            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.7f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = SDeckTheme.colors.surface,
-                border = BorderStroke(1.dp, SDeckTheme.colors.border),
-                shadowElevation = 8.dp,
-                modifier = Modifier.padding(24.dp)
-            ) {
-                Column(
-                    Modifier.padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Box(
-                        Modifier.size(8.dp).clip(CircleShape).background(SDeckTheme.colors.warning)
-                    )
-                    Text(
-                        context.getString(R.string.connection_dropped),
-                        style = SDeckType.labelLarge.copy(color = SDeckTheme.colors.textPrimary, fontWeight = FontWeight.SemiBold)
-                    )
-                    Text(
-                        context.getString(R.string.auto_reconnect_countdown, autoReconnectCountdown),
-                        style = SDeckType.body.copy(color = SDeckTheme.colors.textSecondary),
-                        textAlign = TextAlign.Center
-                    )
-                    SDeckButton(
-                        text = context.getString(R.string.reconnect_now),
-                        onClick = { autoReconnectCountdown = 0 },
-                        variant = SDeckButtonVariant.OnAccent,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-        }
-    }
-    
     if (showDriveStatus) SharedDriveStatusDialog(
         state = sharedDriveState,
         onStopSharing = ::revokeSharedDrive,
@@ -1295,17 +1290,7 @@ internal fun DisplaySettingsDialog(settings: SessionDisplaySettings, device: Dev
             SDeckButton(text = context.getString(R.string.phone_storage_share_title), onClick = onSharedDrive, variant = SDeckButtonVariant.OnAccent, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(SDeckSpace.s8))
             Text(context.getString(R.string.remote_resolution), style = SDeckType.labelSmall.copy(color = c.textSecondary))
-            ResolutionMode.entries.forEach { mode ->
-                val label = if (mode == ResolutionMode.PROFILE) context.getString(R.string.profile_resolution, device.width, device.height) else when (mode) { ResolutionMode.FIT_WINDOW -> context.getString(R.string.resolution_fit); ResolutionMode.PROFILE -> context.getString(R.string.resolution_saved); else -> mode.title }
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
-                    selected = settings.resolution == mode, role = Role.RadioButton,
-                    onClick = { onChange(settings.copy(resolution = mode)) }
-                ).semantics { contentDescription = context.getString(R.string.remote_resolution_a11y, label) }, verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = settings.resolution == mode, onClick = null)
-                    Spacer(Modifier.width(SDeckSpace.s12))
-                    Text(label, modifier = Modifier.weight(1f), style = SDeckType.body.copy(color = c.textPrimary))
-                }
-            }
+            Text(context.getString(R.string.remote_resolution_locked), style = SDeckType.meta.copy(color = c.textSecondary))
             Text(context.getString(R.string.quality_limit), style = SDeckType.labelSmall.copy(color = c.textSecondary))
             Text(context.getString(R.string.quality_help), style = SDeckType.meta.copy(color = c.textSecondary))
             DisplayQuality.entries.forEach { quality ->

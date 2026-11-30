@@ -643,6 +643,12 @@ static UINT display_caps(DispClientContext* disp, UINT32 count, UINT32 factor_a,
     }
     pthread_mutex_lock(&s->mutex);
     s->disp_state = 2;
+    if (!s->resize_pending) {
+        s->resize_width = s->target_width;
+        s->resize_height = s->target_height;
+        s->resize_scale = s->scaling_percent;
+        s->resize_pending = 1;
+    }
     pthread_mutex_unlock(&s->mutex);
     s_diag(s, "display-control=caps-ready; initial-layout-deferred");
     SetEvent(s->wake_event);
@@ -1506,7 +1512,7 @@ static BOOL process_commands(RdpSession* s) {
         rdpSettings* settings = s->instance->context->settings;
         pthread_mutex_lock(&s->mutex);
         const int64_t post_connect_millis = s->post_connect_millis;
-        if (post_connect_millis <= 0 || monotonic_us() / 1000 - post_connect_millis < 500) {
+        if (post_connect_millis <= 0 || monotonic_us() / 1000 - post_connect_millis < 600) {
             s->resize_pending = 1;
             pthread_mutex_unlock(&s->mutex);
             pthread_mutex_unlock(&s->channel_mutex);
@@ -1536,9 +1542,11 @@ static BOOL process_commands(RdpSession* s) {
             result = s->disp->SendMonitorLayout(s->disp, 1, &layout);
             layout_sent = result == CHANNEL_RC_OK;
             if (layout_sent) {
+                pthread_mutex_lock(&s->mutex);
                 s->target_width = width;
                 s->target_height = height;
                 s->scaling_percent = scale;
+                pthread_mutex_unlock(&s->mutex);
             }
         }
         pthread_mutex_unlock(&s->channel_mutex);

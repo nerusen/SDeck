@@ -788,6 +788,9 @@ static jint request_display_resize(jint width, jint height, jint scale) {
     pthread_mutex_lock(&s->mutex);
     if (s->disp_state != 2) result = -2;
     else if ((uint64_t)width * height > s->max_monitor_area) result = -4;
+    else if (scale != s->scaling_percent ||
+        !((width == s->target_width && height == s->target_height) ||
+          (width == s->target_height && height == s->target_width))) result = -5;
     else {
         s->resize_width = width; s->resize_height = height; s->resize_scale = scale;
         s->resize_pending = 1;
