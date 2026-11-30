@@ -109,6 +109,8 @@ object RdpConnector {
 
     private const val TAG = "RdpConnector"
     @Volatile private var lastKotlinError: String = ""
+    @Volatile private var lastDisconnectErrorCode: Int? = null
+    @Volatile private var lastDisconnectReason: String = ""
     @Volatile private var nativeInitialized = false
     @Volatile private var appContext: Context? = null
     @Volatile var clipboardSyncEnabled = false
@@ -119,6 +121,7 @@ object RdpConnector {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val filePullScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var pendingQuickFilePull = false
+    @Volatile private var quickFilePullExpiresAt = 0L
     @Volatile private var quickFileFolderUri = ""
     @Volatile private var quickFileFolderPath = ""
 
@@ -126,10 +129,30 @@ object RdpConnector {
         pendingQuickFilePull = true
         quickFileFolderUri = folderUri
         quickFileFolderPath = folderPath
+        val expiry = SystemClock.elapsedRealtime() + 10_000L
+        quickFilePullExpiresAt = expiry
+        mainHandler.postDelayed({
+            if (quickFilePullExpiresAt == expiry) pendingQuickFilePull = false
+        }, 10_000L)
     }
 
     fun clearQuickFilePull() {
-        pendingQuickFilePull = false
+        val delayMillis = (quickFilePullExpiresAt - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+        if (delayMillis == 0L) pendingQuickFilePull = false
+        else mainHandler.postDelayed({
+            if (SystemClock.elapsedRealtime() >= quickFilePullExpiresAt) pendingQuickFilePull = false
+        }, delayMillis)
+    }
+
+    fun onDisconnected(errorCode: Int, reason: String) {
+        lastDisconnectErrorCode = errorCode
+        lastDisconnectReason = reason
+    }
+
+    fun disconnectInfo(): String {
+        val code = lastDisconnectErrorCode ?: return ""
+        val reason = lastDisconnectReason
+        return "0x%08X%s".format(code, if (reason.isBlank()) "" else " · $reason")
     }
 
     /** FreeRDP/WinPR requires a writable HOME even on Android before context creation. */
@@ -273,6 +296,8 @@ object RdpConnector {
         }
         return try {
             lastKotlinError = ""
+            lastDisconnectErrorCode = null
+            lastDisconnectReason = ""
             resetFrameCache()
             resetCursorState()
             synchronized(this) {
@@ -553,7 +578,7 @@ object RdpConnector {
 
     @JvmStatic
     fun onRemoteFileReceived(fileName: String, data: ByteArray) {
-        if (!pendingQuickFilePull) return
+        if (!pendingQuickFilePull || SystemClock.elapsedRealtime() > quickFilePullExpiresAt) return
         val context = appContext ?: return
         val safeName = fileName.substringAfterLast('\\').substringAfterLast('/').ifBlank { "shared-file" }
         filePullScope.launch {
@@ -576,7 +601,8 @@ object RdpConnector {
                     resultName = target.name
                 }
                 resultName
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                Log.e(TAG, "Quick file save failed", error)
                 ""
             }
             if (savedName.isNotBlank()) {

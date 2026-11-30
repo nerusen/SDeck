@@ -125,6 +125,7 @@ import com.rdp.sync.ui.rdp.rememberHudDockState
 import com.rdp.sync.ui.rdp.ModifierState
 import com.rdp.sync.ui.rdp.PipPermissionHelper
 import com.rdp.sync.transfer.TransferController
+import com.rdp.sync.transfer.TransferFailure
 import com.rdp.sync.ui.transfer.FileTransferDirection
 import com.rdp.sync.ui.transfer.SessionFileTransferUi
 import kotlinx.coroutines.CancellationException
@@ -706,6 +707,79 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         if (fileTransferEnabled) showFileTransfer = true else showFileEnable = true
     }
 
+    fun shareSelectedRemoteFiles() {
+        val controller = transferController
+        if (controller == null) {
+            android.widget.Toast.makeText(
+                context, context.getString(R.string.quick_share_transfer_disabled), android.widget.Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        RdpConnector.requestQuickFilePull(appSettings.customTransferFolderUri, appSettings.customTransferFolderPath)
+        input.enqueueShortcut(0x1D, 0x2E)
+        uiScope.launch {
+            val previousIds = controller.state.value.completed.mapTo(hashSetOf()) { it.id }
+            val deadline = SystemClock.elapsedRealtime() + 2_500L
+            delay(250)
+            while (isActive && SystemClock.elapsedRealtime() < deadline) {
+                controller.requestReceiveOffer(
+                    timeoutMillis = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
+                )
+                if (controller.state.value.remoteOffer != null) break
+                if (controller.state.value.error == TransferFailure.Reason.TIMEOUT.message) break
+                delay(150)
+            }
+            val offer = controller.state.value.remoteOffer
+            if (offer == null) {
+                val offerError = controller.state.value.error
+                val message = if (offerError == null ||
+                    offerError == TransferFailure.Reason.UNSUPPORTED.message ||
+                    offerError == TransferFailure.Reason.FILES_ONLY.message ||
+                    offerError == TransferFailure.Reason.TIMEOUT.message
+                ) context.getString(R.string.quick_share_no_file) else offerError
+                android.widget.Toast.makeText(
+                    context, message, android.widget.Toast.LENGTH_SHORT
+                ).show()
+                return@launch
+            }
+
+            controller.acceptReceive()
+            val error = controller.state.value.error
+            if (error != null) {
+                android.widget.Toast.makeText(context, error, android.widget.Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            val received = controller.state.value.completed.filterNot { it.id in previousIds }
+            if (received.isEmpty()) {
+                android.widget.Toast.makeText(
+                    context, context.getString(R.string.quick_share_no_file), android.widget.Toast.LENGTH_SHORT
+                ).show()
+                return@launch
+            }
+            for (file in received) {
+                val destination = appSettings.customTransferFolderUri.takeIf { it.isNotBlank() }?.let(Uri::parse)
+                if (destination != null) controller.exportCompleted(file.id, destination)
+                else {
+                    val folder = appSettings.customTransferFolderPath.takeIf { it.isNotBlank() }
+                        ?.let { java.io.File(it) } ?: context.getExternalFilesDir("SDeckTransfer")
+                    if (folder == null) {
+                        android.widget.Toast.makeText(context, context.getString(R.string.transfer_check_error), android.widget.Toast.LENGTH_LONG).show()
+                        return@launch
+                    }
+                    controller.exportCompletedToPath(file.id, folder)
+                }
+                val exportError = controller.state.value.error
+                if (exportError != null) {
+                    android.widget.Toast.makeText(context, exportError, android.widget.Toast.LENGTH_LONG).show()
+                    return@launch
+                }
+                android.widget.Toast.makeText(
+                    context, context.getString(R.string.quick_share_transferred, file.name), android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
     fun openSharedDrive() {
         desktopView?.hideKeyboard()
         input.releasePressedInputs()
@@ -801,6 +875,9 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                     if (connecting) CircularProgressIndicator()
                     Spacer(Modifier.height(12.dp))
                     Text(UiMessages.text(context, status), color = Color.White, textAlign = TextAlign.Center)
+                    RdpConnector.disconnectInfo().takeIf { it.isNotBlank() }?.let { detail ->
+                        Text(detail, style = SDeckType.meta.copy(color = SDeckTheme.colors.textSecondary), textAlign = TextAlign.Center)
+                    }
                     Spacer(Modifier.height(12.dp))
                     Button(onClick = { showReconnect = true }) { Text(context.getString(R.string.reconnect)) }
                     TextButton(onClick = { diagnostics = RdpConnector.getDiag().ifBlank { context.getString(R.string.no_diagnostics) }; showDiagnostics = true }) { Text(context.getString(R.string.view_diagnostics)) }
@@ -891,26 +968,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 onPaste = { showPaste = true },
                 onResetZoom = { desktopView?.resetZoom() },
                 onLockZoom = { locked -> desktopView?.setZoomLocked(locked) },
-                onShareFile = {
-                    RdpConnector.requestQuickFilePull(appSettings.customTransferFolderUri, appSettings.customTransferFolderPath)
-                    input.enqueueShortcut(0x1D, 0x2E)
-                    val controller = transferController
-                    if (controller != null) {
-                        uiScope.launch {
-                            delay(450)
-                            controller.requestReceiveOffer()
-                            delay(450)
-                            controller.acceptReceive()
-                            delay(300)
-                            val uri = appSettings.customTransferFolderUri.takeIf { it.isNotBlank() }?.let(Uri::parse)
-                            if (uri != null) {
-                                controller.state.value.completed.forEach { completed ->
-                                    controller.exportCompleted(completed.id, uri)
-                                }
-                            }
-                        }
-                    }
-                },
+                onShareFile = ::shareSelectedRemoteFiles,
                 onSendFiles = { openFiles(FileTransferDirection.SEND) },
                 onReceiveFiles = { openFiles(FileTransferDirection.RECEIVE) },
                 onExit = ::requestExit,

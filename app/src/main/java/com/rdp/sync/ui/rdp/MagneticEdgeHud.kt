@@ -398,7 +398,7 @@ internal fun MagneticEdgeHud(
                                 onClick = { expanded = false; onChromeMode() }
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                             HudBentoTile(
                                 icon = Icons.Default.ScreenRotation,
                                 label = context.getString(R.string.rotate_screen),
@@ -415,6 +415,8 @@ internal fun MagneticEdgeHud(
                                 modifier = Modifier.weight(1f),
                                 onClick = { scope.launch { settingsStore.updateLockViewportZoom(!settings.lockViewportZoom); onLockZoom(!settings.lockViewportZoom) } }
                             )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                             HudBentoTile(
                                 icon = Icons.Default.FolderCopy,
                                 label = context.getString(R.string.share_file),
@@ -602,15 +604,14 @@ private fun HudBentoTile(
     onClick: () -> Unit
 ) {
     val colors = SDeckTheme.colors
-    val bg = if (active) colors.surfacePressed else colors.surface
     val fg = if (!enabled) colors.textTertiary else if (active) colors.textPrimary else colors.textSecondary
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = bg,
+        shape = RoundedCornerShape(12.dp),
+        color = colors.surfaceElevated,
         border = BorderStroke(1.dp, if (active) colors.borderFocused else colors.border),
         modifier = modifier
             .heightIn(min = 54.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable(enabled = enabled, onClick = onClick)
     ) {
         Row(

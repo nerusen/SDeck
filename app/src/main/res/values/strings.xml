@@ -366,6 +366,9 @@ RDP passwords are not sent and the legacy cloud file is untouched. Import preser
     <string name="lock_zoom">Lock zoom</string>
     <string name="share_file">Share File</string>
     <string name="saved_to_transfer_folder">Saved %1$s to transfer folder</string>
+    <string name="quick_share_no_file">No file selected in Windows</string>
+    <string name="quick_share_transfer_disabled">Enable clipboard file transfer and reconnect before using Share File.</string>
+    <string name="quick_share_transferred">Transferred %1$s</string>
     <string name="change_folder">Change folder</string>
     <string name="share_to_rdp_title">Transfer to RDP</string>
     <string name="selected_files_count">%1$d selected file(s)</string>

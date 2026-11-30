@@ -18,7 +18,11 @@
 enum { TF_DISCONNECTED=-1, TF_UNAVAILABLE=-2, TF_BUSY=-3, TF_STALE=-4,
        TF_INVALID=-5, TF_IO=-6, TF_CANCELLED=-7, TF_TIMEOUT=-8, TF_QUOTA=-9,
        TF_RECONNECT_REQUIRED=-10 };
-typedef struct { uint16_t name[RDPSYNC_TRANSFER_NAME + 1]; uint64_t size; } RdpTransferFile;
+typedef struct {
+    uint16_t name[RDPSYNC_TRANSFER_NAME + 1];
+    uint64_t size;
+    uint32_t list_index;
+} RdpTransferFile;
 typedef struct RdpTransfer RdpTransfer;
 typedef struct { size_t total, received, payload_end; uint32_t messages; int active; } RdpTransferIngress;
 int rdpsync_transfer_ingress(RdpTransferIngress* state, const uint8_t* data, size_t size, uint32_t flags, size_t total);

@@ -1,6 +1,7 @@
 package com.rdp.sync.transfer
 
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.io.InputStream
 import java.nio.file.Files
 import kotlinx.coroutines.delay
@@ -59,13 +60,27 @@ class TransferControllerTest {
     }
 
     @Test fun receiveOfferIsMetadataOnlyUntilSeparateAcceptance()=runBlocking {
-        controller.requestReceiveOffer()
+        controller.requestReceiveOffer(timeoutMillis=1_300L)
         assertEquals(1,transport.listRequests);assertEquals(0,transport.bodyReads)
+        assertEquals(1_300L,transport.lastReceiveTimeoutMillis)
         assertEquals(TransferPhase.AWAITING_RECEIVE,controller.state.value.phase)
         controller.acceptReceive()
         assertEquals(1,transport.bodyReads);assertEquals(TransferPhase.RECEIVED,controller.state.value.phase)
         assertEquals(3L,controller.state.value.completed.single().size)
         assertEquals(1,transport.finished);assertNull(controller.state.value.remoteOffer)
+    }
+
+    @Test fun pathExportVerifiesStagedBytesAndNeverOverwritesAnExistingFile()=runBlocking {
+        controller.requestReceiveOffer()
+        controller.acceptReceive()
+        val entry=controller.state.value.completed.single()
+        val destination=File(cache,"exports")
+
+        controller.exportCompletedToPath(entry.id,destination)
+        controller.exportCompletedToPath(entry.id,destination)
+
+        assertArrayEquals(byteArrayOf(1,2,3),File(destination,entry.name).readBytes())
+        assertArrayEquals(byteArrayOf(1,2,3),File(destination,"synthetic(1).bin").readBytes())
     }
 
     @Test fun untrustedOfferNamesAndUnknownSizesRejectedBeforeAnyBodyRead()=runBlocking {
@@ -150,7 +165,7 @@ class TransferControllerTest {
         @Volatile var retained=false
         @Volatile var autoRelease=true
         @Volatile var revocations=0
-        var publishes=0;var listRequests=0;var bodyReads=0;var finished=0
+        var publishes=0;var listRequests=0;var bodyReads=0;var finished=0;var lastReceiveTimeoutMillis=0L
         var offeredBytes=listOf<ByteArray>()
         var offer=RemoteTransferOffer(77,listOf(RemoteTransferFile(0,"synthetic.bin",3)))
         override fun isCurrent()=current
@@ -162,7 +177,7 @@ class TransferControllerTest {
         }
         override fun revoke(token:Long){revocations++;if(autoRelease)retained=false}
         override fun offerRetained(token:Long)=retained
-        override fun requestOffer(cancellation:TransferCancellation):RemoteTransferOffer {listRequests++;return offer}
+        override fun requestOffer(cancellation:TransferCancellation,timeoutMillis:Long):RemoteTransferOffer {listRequests++;lastReceiveTimeoutMillis=timeoutMillis;return offer}
         override fun openRemote(offer:RemoteTransferOffer,file:RemoteTransferFile,cancellation:TransferCancellation):InputStream {bodyReads++;return ByteArrayInputStream(byteArrayOf(1,2,3))}
         override fun finishReceive(token:Long){finished++}
     }

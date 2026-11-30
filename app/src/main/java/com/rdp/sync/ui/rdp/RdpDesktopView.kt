@@ -133,6 +133,10 @@ class RdpDesktopView(
     private var twoFingerTapCandidate = false
     private var twoFingerDownTime = 0L
     private var twoFingerPinching = false
+    private var scrollVelocityX = 0f
+    private var scrollVelocityY = 0f
+    private var lastScrollEventTime = 0L
+    private var scrollFlingStarted = false
     private var scrollRemainderX = 0f
     private var scrollRemainderY = 0f
     private var lastX = 0f
@@ -153,6 +157,7 @@ class RdpDesktopView(
     private var previousCenterX = 0f
     private var previousCenterY = 0f
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private val scrollAxisLock = ScrollAxisLock(touchSlop * 1.25f)
     private var twoFingerScrollSensitivity = 2.0f
     private var rightClickTriggerMode = "ON_HOLD"
     private var rightClickHoldDelayMs = 450
@@ -396,6 +401,7 @@ class RdpDesktopView(
         if (bitmap == null) return true
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                input.cancelScrollFling()
                 requestFocus()
                 parent?.requestDisallowInterceptTouchEvent(true)
                 primaryId = event.getPointerId(0)
@@ -437,6 +443,11 @@ class RdpDesktopView(
                     twoFingerTapCandidate = true
                     twoFingerPinching = false
                     twoFingerDownTime = event.eventTime
+                    scrollAxisLock.reset()
+                    scrollVelocityX = 0f
+                    scrollVelocityY = 0f
+                    lastScrollEventTime = event.eventTime
+                    scrollFlingStarted = false
                     scrollRemainderX = 0f
                     scrollRemainderY = 0f
                     updateMultiOrigin(event)
@@ -472,15 +483,36 @@ class RdpDesktopView(
                             twoFingerTapCandidate = false
                         }
                         if (pointerMode && !twoFingerPinching && spanDelta < touchSlop * 1.35f) {
-                            // Density-normalized 2-finger smooth trackpad scrolling in Pointer mode
-                            scrollRemainderX -= dCenterX * pointerTwoFingerWheelScale * twoFingerScrollSensitivity
-                            scrollRemainderY += dCenterY * pointerTwoFingerWheelScale * twoFingerScrollSensitivity
-                            val wx = scrollRemainderX.roundToInt()
-                            val wy = scrollRemainderY.roundToInt()
-                            scrollRemainderX -= wx
-                            scrollRemainderY -= wy
-                            if (wx != 0) input.enqueueHWheel(cursorX.toInt(), cursorY.toInt(), wx)
-                            if (wy != 0) input.enqueueWheel(cursorX.toInt(), cursorY.toInt(), wy)
+                            val axisBefore = scrollAxisLock.axis
+                            val axis = scrollAxisLock.observe(dCenterX, dCenterY)
+                            if (axis != ScrollLockAxis.UNDECIDED) {
+                                twoFingerTapCandidate = false
+                                val dx = if (axisBefore == ScrollLockAxis.UNDECIDED) scrollAxisLock.initialDx else dCenterX
+                                val dy = if (axisBefore == ScrollLockAxis.UNDECIDED) scrollAxisLock.initialDy else dCenterY
+                                val elapsed = (event.eventTime - lastScrollEventTime).coerceIn(8L, 80L) / 1000f
+                                lastScrollEventTime = event.eventTime
+                                val scale = pointerTwoFingerWheelScale * twoFingerScrollSensitivity
+                                val instantVx = -dx * scale / elapsed
+                                val instantVy = dy * scale / elapsed
+                                if (axis != ScrollLockAxis.VERTICAL_Y) {
+                                    scrollRemainderX += -dx * scale
+                                    scrollVelocityX = (scrollVelocityX * 0.65f + instantVx * 0.35f).coerceIn(-2400f, 2400f)
+                                } else {
+                                    scrollVelocityX = 0f
+                                }
+                                if (axis != ScrollLockAxis.HORIZONTAL_X) {
+                                    scrollRemainderY += dy * scale
+                                    scrollVelocityY = (scrollVelocityY * 0.65f + instantVy * 0.35f).coerceIn(-2400f, 2400f)
+                                } else {
+                                    scrollVelocityY = 0f
+                                }
+                                val wx = scrollRemainderX.roundToInt().coerceIn(-120, 120)
+                                val wy = scrollRemainderY.roundToInt().coerceIn(-120, 120)
+                                scrollRemainderX -= wx
+                                scrollRemainderY -= wy
+                                if (wx != 0) input.enqueueHWheel(cursorX.toInt(), cursorY.toInt(), wx)
+                                if (wy != 0) input.enqueueWheel(cursorX.toInt(), cursorY.toInt(), wy)
+                            }
                         } else if (!zoomLocked && previousSpan > 0f) {
                             twoFingerPinching = true
                             val factor = if (previousSpan > touchSlop) span / previousSpan else 1f
@@ -569,6 +601,12 @@ class RdpDesktopView(
                 previousSpan = 0f
             }
             MotionEvent.ACTION_UP -> {
+                if (pointerMode && multiGesture && !twoFingerTapCandidate &&
+                    !scrollFlingStarted && scrollAxisLock.axis != ScrollLockAxis.UNDECIDED
+                ) {
+                    scrollFlingStarted = true
+                    input.enqueueScrollFling(cursorX.toInt(), cursorY.toInt(), scrollVelocityX, scrollVelocityY)
+                }
                 rightClickRunnable?.let(gestureHandler::removeCallbacks)
                 if (rightClickArmed && rightClickTriggerMode == "ON_RELEASE") {
                     val remote = viewport.toRemote(event.x, event.y, clamp = true)
@@ -608,6 +646,8 @@ class RdpDesktopView(
                 activeTouch = false; primaryId = -1; multiGesture = false; mouseDragging = false
                 pointerDoubleTapDragCandidate = false
                 twoFingerTapCandidate = false; twoFingerPinching = false
+                scrollAxisLock.reset()
+                scrollVelocityX = 0f; scrollVelocityY = 0f
                 parent?.requestDisallowInterceptTouchEvent(false)
             }
             MotionEvent.ACTION_CANCEL -> cancelGesture()
@@ -661,6 +701,8 @@ class RdpDesktopView(
         activeTouch = false; mouseDragging = false; primaryId = -1; mouseButtons = 0; multiGesture = false
         pointerDoubleTapDragCandidate = false; lastPointerTapUpTime = Long.MIN_VALUE
         twoFingerTapCandidate = false; twoFingerPinching = false
+        scrollAxisLock.reset()
+        scrollVelocityX = 0f; scrollVelocityY = 0f
         unicodeKeys.clear(); deadAccent = 0
         parent?.requestDisallowInterceptTouchEvent(false)
     }

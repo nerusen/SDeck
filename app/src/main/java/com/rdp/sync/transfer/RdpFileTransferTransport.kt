@@ -44,14 +44,14 @@ class RdpFileTransferTransport(override val generation: Long) : TransferTranspor
     override fun offerRetained(token: Long): Boolean = token > 0 && RdpConnector.nativeFileTransferOfferRetained(token)
     override fun finishReceive(token: Long) { if (token > 0) RdpConnector.nativeFileTransferFinishReceive(token) }
 
-    override fun requestOffer(cancellation: TransferCancellation): RemoteTransferOffer {
+    override fun requestOffer(cancellation: TransferCancellation, timeoutMillis: Long): RemoteTransferOffer {
         checkCurrent(); cancellation.check()
         val token = RdpConnector.nativeFileTransferRequestList(generation)
         if (token <= 0) nativeError(token.toInt())
         var success = false
         try {
             cancellation.onCancel { revoke(token) }.use {
-                waitReady(token, 2, cancellation)
+                waitReady(token, 2, cancellation, timeoutMillis)
                 val names = RdpConnector.nativeFileTransferNames(token) ?: throw TransferFailure(TransferFailure.Reason.STALE)
                 val sizes = RdpConnector.nativeFileTransferSizes(token) ?: throw TransferFailure(TransferFailure.Reason.STALE)
                 if (names.size != sizes.size) throw TransferFailure(TransferFailure.Reason.SIZE_MISMATCH)
@@ -90,15 +90,20 @@ class RdpFileTransferTransport(override val generation: Long) : TransferTranspor
         }
     }
 
-    private fun waitReady(token: Long, phase: Long, cancellation: TransferCancellation) {
-        val deadline = SystemClock.elapsedRealtime() + 30_000L
+    private fun waitReady(
+        token: Long,
+        phase: Long,
+        cancellation: TransferCancellation,
+        timeoutMillis: Long = 30_000L
+    ) {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMillis
         while (true) {
             cancellation.check()
             val state = RdpConnector.nativeFileTransferState()
             if (state.size < 9 || state[0] != generation || state[4] != token) throw TransferFailure(TransferFailure.Reason.STALE)
             if (state[5] == phase) return
             if (state[5] == 5L) nativeError(-state[8].toInt().let { if (it < 0) -it else it })
-            if (SystemClock.elapsedRealtime() >= deadline) { revoke(token); throw TransferFailure(TransferFailure.Reason.IO) }
+            if (SystemClock.elapsedRealtime() >= deadline) { revoke(token); throw TransferFailure(TransferFailure.Reason.TIMEOUT) }
             Thread.sleep(10)
         }
     }

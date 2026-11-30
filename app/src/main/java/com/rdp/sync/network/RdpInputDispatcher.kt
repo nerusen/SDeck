@@ -170,8 +170,8 @@ class RdpInputDispatcher(
             is Packet.Direct -> dispatchDirect(packet)
             is Packet.Wheel -> { cancelFling(); sendWheel(packet.horizontal, packet.x, packet.y, packet.delta) }
             is Packet.Fling -> if (packet.generation == flingGeneration) {
-                sendWheel(true, packet.x, packet.y, packet.dx)
-                sendWheel(false, packet.x, packet.y, packet.dy)
+                if (packet.dx != 0) sendWheel(true, packet.x, packet.y, packet.dx)
+                if (packet.dy != 0) sendWheel(false, packet.x, packet.y, packet.dy)
             }
             is Packet.Action -> packet.action()
             is Packet.Barrier -> packet.completion.complete(Unit)
@@ -225,6 +225,10 @@ class RdpInputDispatcher(
     })
     fun enqueueWheel(x: Int, y: Int, delta: Int) = offer(Packet.Wheel(false, x, y, delta))
     fun enqueueHWheel(x: Int, y: Int, delta: Int) = offer(Packet.Wheel(true, x, y, delta))
+    fun enqueueScrollFling(x: Int, y: Int, velocityX: Float, velocityY: Float) = offer(Packet.Action {
+        startFling(x, y, velocityX, velocityY)
+    })
+    fun cancelScrollFling() = offer(Packet.Action { cancelFling() })
     fun enqueueTouch(pointerId: Int, eventType: Int, x: Int, y: Int) {
         if (eventType == 1) offer(Packet.Motion(pointerId, x, y))
         else offer(Packet.Touch(pointerId, eventType, x, y))

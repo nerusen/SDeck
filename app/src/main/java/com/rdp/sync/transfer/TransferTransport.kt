@@ -13,7 +13,7 @@ interface TransferTransport {
     fun revoke(token: Long)
     fun offerRetained(token: Long): Boolean
     /** Explicit metadata request only. No body reads until openRemote after separate consent. */
-    fun requestOffer(cancellation: TransferCancellation): RemoteTransferOffer
+    fun requestOffer(cancellation: TransferCancellation, timeoutMillis: Long = 30_000L): RemoteTransferOffer
     fun openRemote(offer: RemoteTransferOffer, file: RemoteTransferFile, cancellation: TransferCancellation): InputStream
     fun finishReceive(token: Long)
 }

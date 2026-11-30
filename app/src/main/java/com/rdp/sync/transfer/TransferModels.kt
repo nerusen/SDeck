@@ -53,6 +53,7 @@ class TransferFailure(val reason: Reason) : IllegalStateException(reason.message
         CANCELLED("文件传输已取消；原始文件未修改。"),
         CLOSED("会话已结束，请重新选择文件。"),
         BUSY("另一项文件操作尚未完成，请稍后重试。"),
+        TIMEOUT("等待远程文件列表超时。"),
         RECONNECT_REQUIRED("远程端不支持文件快照锁定；停止共享后再次发送或替换文件，需要你手动重新连接。不会自动重连。"),
         UNSUPPORTED("此连接不支持文件剪贴板传输。"),
         FILES_ONLY("目前仅支持普通文件；文件夹、快捷方式或虚拟文档不受支持。"),

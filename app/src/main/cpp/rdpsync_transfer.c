@@ -250,15 +250,24 @@ static int files_valid(const RdpTransferFile* f,size_t count,uint64_t* total) {
 int rdpsync_transfer_parse_manifest(const uint8_t* p,size_t len,RdpTransferFile* f,size_t* count,uint64_t* total) {
     if(!p||!f||!count||!total||len<4||len>TF_MANIFEST_MAX)return TF_INVALID;
     size_t n=get32(p); if(!n||n>RDPSYNC_TRANSFER_FILES||len!=4+n*TF_DESCRIPTOR)return TF_INVALID;
-    memset(f,0,RDPSYNC_TRANSFER_FILES*sizeof(*f));
+    memset(f,0,RDPSYNC_TRANSFER_FILES*sizeof(*f));*count=0;*total=0;
     for(size_t i=0;i<n;i++) {
-        const uint8_t* d=p+4+i*TF_DESCRIPTOR; uint32_t flags=get32(d),attrs=get32(d+36);
-        if(!(flags&0x40)||!(flags&4)||(attrs&0x10)||(attrs&0x400))return TF_INVALID; /* known size, regular, no reparse */
-        f[i].size=(uint64_t)get32(d+64)<<32|get32(d+68);
-        size_t z=0; for(;z<260;z++) { uint16_t c=get16(d+72+z*2); if(!c)break; if(z>=RDPSYNC_TRANSFER_NAME)return TF_INVALID; f[i].name[z]=c; }
+        const uint8_t* d=p+4+i*TF_DESCRIPTOR;
+        const uint32_t flags=get32(d);
+        if(!(flags&0x04))return TF_INVALID; /* FD_ATTRIBUTES */
+        const uint32_t attrs=get32(d+36);
+        if(attrs&(0x10|0x400))continue; /* Skip directories and reparse points. */
+        if(!(flags&0x40))return TF_INVALID; /* FD_FILESIZE */
+        RdpTransferFile* file=&f[*count];
+        file->list_index=(uint32_t)i;
+        file->size=(uint64_t)get32(d+64)<<32|get32(d+68);
+        size_t z=0;
+        for(;z<260;z++) { uint16_t c=get16(d+72+z*2); if(!c)break; if(z>=RDPSYNC_TRANSFER_NAME)return TF_INVALID; file->name[z]=c; }
         if(z==260)return TF_INVALID;
+        ++*count;
     }
-    if(!files_valid(f,n,total))return TF_INVALID; *count=n; return 0;
+    if(!*count||!files_valid(f,*count,total))return TF_INVALID;
+    return 0;
 }
 size_t rdpsync_transfer_write_manifest(const RdpTransferFile* f,size_t count,uint8_t* out,size_t size) {
     uint64_t total=0; if(!out||!files_valid(f,count,&total)||size<4+count*TF_DESCRIPTOR)return 0;
@@ -340,13 +349,15 @@ static UINT ready_callback(CliprdrClientContext* c,const CLIPRDR_MONITOR_READY* 
 static UINT formats_callback(CliprdrClientContext* c,const CLIPRDR_FORMAT_LIST* f) {
     RdpTransfer* t=transfer_from(c);if(!t||!f)return ERROR_INVALID_PARAMETER;
     atomic_fetch_add(&t->cliprdr_rx,1);
-    int has_unicode=0,has_text=0,has_file=0;
+    int has_unicode=0,has_text=0;
+    uint32_t file_format=0;
     if(f->numFormats<=256&&(!f->numFormats||f->formats))for(UINT32 i=0;i<f->numFormats;i++) {
         if(f->formats[i].formatId==13U ||
            (f->formats[i].formatName&&!strcasecmp(f->formats[i].formatName,"UnicodeText")))has_unicode=1;
         else if(f->formats[i].formatId==1U)has_text=1;
-        if(f->formats[i].formatId==TF_FORMAT_ID ||
-           (f->formats[i].formatName&&!strcmp(f->formats[i].formatName,"FileGroupDescriptorW")))has_file=1;
+        if(f->formats[i].formatId>=0xc000U && f->formats[i].formatName &&
+           !strcasecmp(f->formats[i].formatName,"FileGroupDescriptorW"))
+            file_format=f->formats[i].formatId;
     }
     CLIPRDR_FORMAT_LIST_RESPONSE response={.common={.msgFlags=CB_RESPONSE_OK}};
     UINT rc=c->ClientFormatListResponse(c,&response);
@@ -354,7 +365,7 @@ static UINT formats_callback(CliprdrClientContext* c,const CLIPRDR_FORMAT_LIST* 
     atomic_fetch_add(&t->cliprdr_tx,1);
     pthread_mutex_lock(&t->mutex);
     const int sync_enabled=t->clipboard_sync_enabled;
-    t->remote_file_format=(!t->file_only_blocked&&has_file)?TF_FORMAT_ID:0;
+    t->remote_file_format=(!t->file_only_blocked)?file_format:0;
     pthread_mutex_unlock(&t->mutex);
     uint32_t request_format=0;
     if(sync_enabled) {
@@ -627,7 +638,7 @@ UINT rdpsync_transfer_pump_ex(RdpTransfer* t, int* did_send_out) {
         if(t->peer_lock){t->remote_clip_id=wire_id_new();CLIPRDR_LOCK_CLIPBOARD_DATA p={.clipDataId=t->remote_clip_id};rc=control_admit_locked(t,12);if(!rc){rc=t->remote_clip_id?c->ClientLockClipboardData(c,&p):ERROR_INVALID_DATA;if(!rc){atomic_fetch_add(&t->cliprdr_tx,1);sent=1;}}}
         if(!rc){CLIPRDR_FORMAT_DATA_REQUEST p={.requestedFormatId=t->remote_format};rc=control_admit_locked(t,12);if(!rc){t->list_inflight=1;t->file_manifest_inflight=1;t->clipboard_request_inflight=0;t->clipboard_response_stale=0;rc=c->ClientFormatDataRequest(c,&p);if(!rc){atomic_fetch_add(&t->cliprdr_tx,1);sent=1;}else{t->list_inflight=0;t->file_manifest_inflight=0;}}}
     }
-    if(!rc&&t->request_chunk){t->request_chunk=0;CLIPRDR_FILE_CONTENTS_REQUEST p={.streamId=t->request_id,.listIndex=(UINT32)t->request_index,.dwFlags=FILECONTENTS_RANGE,.nPositionLow=(UINT32)t->request_offset,.nPositionHigh=(UINT32)(t->request_offset>>32),.cbRequested=t->request_length,.haveClipDataId=t->remote_clip_id!=0,.clipDataId=t->remote_clip_id};rc=control_admit_locked(t,40);if(!rc){rc=c->ClientFileContentsRequest(c,&p);if(!rc)sent=1;}}
+    if(!rc&&t->request_chunk){t->request_chunk=0;CLIPRDR_FILE_CONTENTS_REQUEST p={.streamId=t->request_id,.listIndex=t->received[t->request_index].list_index,.dwFlags=FILECONTENTS_RANGE,.nPositionLow=(UINT32)t->request_offset,.nPositionHigh=(UINT32)(t->request_offset>>32),.cbRequested=t->request_length,.haveClipDataId=t->remote_clip_id!=0,.clipDataId=t->remote_clip_id};rc=control_admit_locked(t,40);if(!rc){rc=c->ClientFileContentsRequest(c,&p);if(!rc)sent=1;}}
     if(!rc&&t->pending_clipboard_format&&!t->list_inflight&&!t->receive_token&&!t->request_list&&!t->request_chunk) {
         const uint32_t format=t->pending_clipboard_format;
         CLIPRDR_FORMAT_DATA_REQUEST p={.requestedFormatId=format};

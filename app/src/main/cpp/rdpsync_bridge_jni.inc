@@ -1,3 +1,40 @@
+static void notify_disconnected(RdpSession* s, UINT32 error_code, const char* reason, BOOL unexpected) {
+    const char* detail = (reason && reason[0]) ? reason : "No FreeRDP reason reported";
+    pthread_mutex_lock(&s->mutex);
+    s->disconnect_error_code = error_code;
+    snprintf(s->disconnect_error_reason, sizeof(s->disconnect_error_reason), "%s", detail);
+    if (unexpected) {
+        if (s->last_error[0] && !strstr(s->last_error, "0x")) {
+            const size_t used = strnlen(s->last_error, sizeof(s->last_error) - 1);
+            snprintf(s->last_error + used, sizeof(s->last_error) - used,
+                " [FreeRDP 0x%08x]: %s", (unsigned)error_code, detail);
+        } else if (!s->last_error[0]) {
+            snprintf(s->last_error, sizeof(s->last_error),
+                "Connection dropped [0x%08x]: %s", (unsigned)error_code, detail);
+        }
+        snprintf(s->status, sizeof(s->status), "连接失败");
+    }
+    pthread_mutex_unlock(&s->mutex);
+
+    char line[384];
+    snprintf(line, sizeof(line), "disconnect-error=0x%08x reason=%s", (unsigned)error_code, detail);
+    s_diag(s, line);
+    if (!unexpected || !s->java_vm || !s->java_connector || !s->disconnected_callback) return;
+
+    JNIEnv* env = NULL;
+    int attached = 0;
+    if ((*s->java_vm)->GetEnv(s->java_vm, (void**)&env, JNI_VERSION_1_6) != JNI_OK)
+        attached = (*s->java_vm)->AttachCurrentThread(s->java_vm, (void**)&env, NULL) == JNI_OK;
+    if (!env) return;
+    jstring message = (*env)->NewStringUTF(env, detail);
+    if (message) {
+        (*env)->CallVoidMethod(env, s->java_connector, s->disconnected_callback, (jint)error_code, message);
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        (*env)->DeleteLocalRef(env, message);
+    }
+    if (attached) (*s->java_vm)->DetachCurrentThread(s->java_vm);
+}
+
 static void* thread_fn(void* arg) {
     RdpSession* s = arg;
     freerdp* instance = s->instance;
@@ -20,6 +57,8 @@ static void* thread_fn(void* arg) {
         pthread_mutex_lock(&s->mutex);
         const int certificate_denial = s->certificate_challenge || s->last_error[0];
         pthread_mutex_unlock(&s->mutex);
+        notify_disconnected(s, error, freerdp_get_last_error_string(error),
+            !atomic_load(&s->terminating) && !certificate_denial);
         if (!atomic_load(&s->terminating) && !certificate_denial)
             s_error(s, "FreeRDP 连接失败 [0x%08x]: %s", error, freerdp_get_last_error_string(error));
         goto done;
@@ -69,6 +108,10 @@ static void* thread_fn(void* arg) {
         pthread_mutex_unlock(&s->mutex);
         s_diag(s, "disconnect=server-signout-intentional");
     }
+    const BOOL intentional_logoff = errInfo == ERRINFO_LOGOFF_BY_USER ||
+        errInfo == ERRINFO_RPC_INITIATED_DISCONNECT || errInfo == ERRINFO_RPC_INITIATED_LOGOFF;
+    notify_disconnected(s, errInfo, freerdp_get_last_error_string(errInfo),
+        !intentional_logoff && !atomic_load(&s->terminating));
     /* Best effort if transport still exists; no claim of delivery after network loss. */
     release_remote_inputs(s);
     freerdp_disconnect(instance);
@@ -350,9 +393,11 @@ static jint rdpsync_native_connect(
     session->cursor_default = (*env)->GetMethodID(env, callback_class, "onCursorDefault", "()V");
     session->cursor_position_updated = (*env)->GetMethodID(env, callback_class,
         "onCursorPositionUpdated", "(II)V");
+    session->disconnected_callback = (*env)->GetMethodID(env, callback_class,
+        "onDisconnected", "(ILjava/lang/String;)V");
     (*env)->DeleteLocalRef(env, callback_class);
     if (!session->cursor_shape_updated || !session->cursor_hidden || !session->cursor_default ||
-        !session->cursor_position_updated) {
+        !session->cursor_position_updated || !session->disconnected_callback) {
         if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
         session_destroy(session);
         goto failure;
@@ -607,10 +652,12 @@ JNIEXPORT jstring JNICALL Java_com_rdp_sync_network_RdpConnector_nativeGetDiag(J
             snprintf(cliprdr_line, sizeof(cliprdr_line), "cliprdr=%s\n",
                 cliprdr[0] == 1 ? "waiting" : "disabled");
         pthread_mutex_lock(&s->mutex);
-        snprintf(text, sizeof(text), "%s%sserver-logoff=%s\nrdpei=%s\ndisplay-state=%d\nframe=%dx%d\n"
+        snprintf(text, sizeof(text), "%s%sdisconnect-error=0x%08x reason=%s\nserver-logoff=%s\nrdpei=%s\ndisplay-state=%d\nframe=%dx%d\n"
                  "rtt-ms=%lld\nbandwidth-kbps=%lld\ninput-queue-drops=%lld\n"
                  "gfx=%s\ngfx-last-codec=%d\ngfx-decoded-commands=%lld\n",
-                 s->diag, cliprdr_line, s->intentional_server_logoff ? "intentional" : "false",
+                 s->diag, cliprdr_line, (unsigned)s->disconnect_error_code,
+                 s->disconnect_error_reason[0] ? s->disconnect_error_reason : "not-recorded",
+                 s->intentional_server_logoff ? "intentional" : "false",
                  s->touch_available ? "connected" : "not-negotiated", s->disp_state,
                  s->fb_width, s->fb_height, (long long)s->rtt_ms, (long long)s->bandwidth_kbps,
                  (long long)s->input_drops,

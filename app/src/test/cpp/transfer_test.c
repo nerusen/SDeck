@@ -9,7 +9,7 @@ static unsigned sends,format_count,format_send_calls,response_flags,response_siz
 static uint32_t last_stream,last_clip,last_format_id,last_requested_format,list_response_flags;
 static uint8_t response_bytes[TF_MANIFEST_MAX];
 static CLIPRDR_FILE_CONTENTS_REQUEST last_request;
-static UINT send_caps(CliprdrClientContext* c,const CLIPRDR_CAPABILITIES* p){(void)c;assert(p->cCapabilitiesSets==1);const CLIPRDR_GENERAL_CAPABILITY_SET* g=(const CLIPRDR_GENERAL_CAPABILITY_SET*)p->capabilitySets;assert(g->version==CB_CAPS_VERSION_2&&(g->generalFlags&CB_USE_LONG_FORMAT_NAMES));return 0;}
+static UINT send_caps(CliprdrClientContext* c,const CLIPRDR_CAPABILITIES* p){(void)c;assert(p->cCapabilitiesSets==1);const CLIPRDR_GENERAL_CAPABILITY_SET* g=(const CLIPRDR_GENERAL_CAPABILITY_SET*)p->capabilitySets;assert(g->version==CB_CAPS_VERSION_2&&(g->generalFlags&CB_USE_LONG_FORMAT_NAMES)&&(g->generalFlags&CB_STREAM_FILECLIP_ENABLED));return 0;}
 static UINT send_formats(CliprdrClientContext* c,const CLIPRDR_FORMAT_LIST* p){(void)c;format_count=p->numFormats;last_format_id=p->numFormats?p->formats[0].formatId:0;++format_send_calls;++sends;return 0;}
 static UINT send_format_response(CliprdrClientContext* c,const CLIPRDR_FORMAT_LIST_RESPONSE* p){(void)c;list_response_flags=p->common.msgFlags;assert(p->common.msgFlags==CB_RESPONSE_OK);return 0;}
 static UINT send_data_request(CliprdrClientContext* c,const CLIPRDR_FORMAT_DATA_REQUEST* p){(void)c;last_requested_format=p->requestedFormatId;++sends;return 0;}
@@ -26,7 +26,7 @@ int main(void){
     assert(!rdpsync_transfer_parse_manifest(bytes,n,parsed,&count,&total)&&count==2&&total==4);
     assert(rdpsync_transfer_parse_manifest(bytes,n-1,parsed,&count,&total)==TF_INVALID);
     put32(bytes,65);assert(rdpsync_transfer_parse_manifest(bytes,n,parsed,&count,&total)==TF_INVALID);put32(bytes,2);
-    put32(bytes+4+36,0x10);assert(rdpsync_transfer_parse_manifest(bytes,n,parsed,&count,&total)==TF_INVALID);put32(bytes+4+36,0x80);
+    put32(bytes+4+36,0x10);assert(!rdpsync_transfer_parse_manifest(bytes,n,parsed,&count,&total)&&count==1&&total==4&&parsed[0].list_index==1);put32(bytes+4+36,0x80);
     put32(bytes+4,4);assert(rdpsync_transfer_parse_manifest(bytes,n,parsed,&count,&total)==TF_INVALID);put32(bytes+4,0x44);
     put32(bytes+4+64,1);assert(rdpsync_transfer_parse_manifest(bytes,n,parsed,&count,&total)==TF_INVALID);put32(bytes+4+64,0);
     const char* invalid[]={"../secret","x/y","x\\y","CON.txt","Lpt1","a:","a.","a ","..","","?"};
@@ -93,10 +93,11 @@ int main(void){
     lock.clipDataId=42;assert(!c.ServerLockClipboardData(&c,&lock));req.clipDataId=42;
     assert(!c.ServerFileContentsRequest(&c,&req)&&response_flags==CB_RESPONSE_OK&&!memcmp(response_bytes,"WXYZ",4));
     assert(!rdpsync_transfer_cancel(t,replacement));
-    CLIPRDR_FORMAT fmt={123,"FileGroupDescriptorW"};CLIPRDR_FORMAT_LIST fl={.numFormats=1,.formats=&fmt};assert(!c.ServerFormatList(&c,&fl));
-    assert(rdpsync_transfer_request_list(t,76)==TF_STALE);int64_t receive=rdpsync_transfer_request_list(t,77);assert(receive>offered);assert(!rdpsync_transfer_pump(t)&&last_clip&&last_requested_format==TF_FORMAT_ID);
+    CLIPRDR_FORMAT fmt={0xc123,"FileGroupDescriptorW"};CLIPRDR_FORMAT_LIST fl={.numFormats=1,.formats=&fmt};assert(!c.ServerFormatList(&c,&fl));
+    assert(t->remote_file_format==0xc123);
+    assert(rdpsync_transfer_request_list(t,76)==TF_STALE);int64_t receive=rdpsync_transfer_request_list(t,77);assert(receive>offered);assert(!rdpsync_transfer_pump(t)&&last_clip&&last_requested_format==0xc123);
     remote_text_list.numFormats=2;remote_text_list.formats=remote_text_formats;
-    assert(!c.ServerFormatList(&c,&remote_text_list)&&last_requested_format==TF_FORMAT_ID);
+    assert(!c.ServerFormatList(&c,&remote_text_list)&&last_requested_format==0xc123);
     /* xrdp's descriptor response has dataLen=count*592+4 plus a zero DWORD
      * trailer. The admitted metadata size must exclude that trailer. */
     uint8_t padded[TF_MANIFEST_MAX+12]={0};put16(padded,CB_FORMAT_DATA_RESPONSE);put16(padded+2,CB_RESPONSE_OK);put32(padded+4,(uint32_t)n);memcpy(padded+8,bytes,n);
@@ -191,5 +192,27 @@ int main(void){
     gen.generalFlags=CB_STREAM_FILECLIP_ENABLED;assert(!c.ServerCapabilities(&c,&caps));
     assert(!c.ServerFileContentsRequest(&c,&req)&&response_flags==CB_RESPONSE_FAIL&&t->require_lock); /* downgrade can't erase replacement guard */
     assert(!rdpsync_transfer_cancel(t,second_offer));rdpsync_transfer_detach(t,&c);rdpsync_transfer_free(t);
+    t=rdpsync_transfer_new(79,1);rdpsync_transfer_attach(t,&c);
+    gen.generalFlags=CB_STREAM_FILECLIP_ENABLED|CB_CAN_LOCK_CLIPDATA;
+    assert(!c.ServerCapabilities(&c,&caps)&&!c.MonitorReady(&c,NULL));
+    CLIPRDR_FORMAT indexed_format={0xc234,"FileGroupDescriptorW"};
+    CLIPRDR_FORMAT_LIST indexed_list={.numFormats=1,.formats=&indexed_format};
+    assert(!c.ServerFormatList(&c,&indexed_list));
+    int64_t indexed_token=rdpsync_transfer_request_list(t,79);assert(indexed_token>0);
+    assert(!rdpsync_transfer_pump(t)&&last_requested_format==0xc234);
+    RdpTransferFile indexed_files[2]={0};
+    ascii(&indexed_files[0],"folder",0);ascii(&indexed_files[1],"inside.txt",4);
+    size_t indexed_length=rdpsync_transfer_write_manifest(indexed_files,2,bytes,sizeof(bytes));
+    put32(bytes+4,0x04);put32(bytes+4+36,0x10); /* Directory has no declared file size. */
+    CLIPRDR_FORMAT_DATA_RESPONSE indexed_descriptor={
+        .common={.msgFlags=CB_RESPONSE_OK,.dataLen=(UINT32)indexed_length},
+        .requestedFormatData=bytes
+    };
+    assert(!c.ServerFormatDataResponse(&c,&indexed_descriptor));
+    assert(!rdpsync_transfer_manifest(t,indexed_token,parsed,&count,&total)&&count==1&&parsed[0].list_index==1);
+    assert(!rdpsync_transfer_request_chunk(t,indexed_token,0,0,4)&&!rdpsync_transfer_pump(t));
+    assert(last_request.listIndex==1&&last_request.dwFlags==FILECONTENTS_RANGE&&
+        last_request.nPositionLow==0&&last_request.nPositionHigh==0&&last_request.cbRequested==4);
+    assert(!rdpsync_transfer_cancel(t,indexed_token));rdpsync_transfer_detach(t,&c);rdpsync_transfer_free(t);
     puts("file-only transfer: manifest bounds/names, readonly FD leases, generations, range requests, cancellation and stale responses PASS");
 }

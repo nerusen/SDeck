@@ -2,10 +2,18 @@ package com.rdp.sync.transfer
 
 import android.content.Context
 import android.net.Uri
+import java.io.File
 import java.io.Closeable
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.StandardOpenOption.CREATE_NEW
+import java.nio.file.StandardOpenOption.WRITE
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -83,11 +91,11 @@ class TransferController internal constructor(
         }
     }
 
-    suspend fun requestReceiveOffer() = perform(TransferPhase.READING_OFFER) { cancellation ->
+    suspend fun requestReceiveOffer(timeoutMillis: Long = 30_000L) = perform(TransferPhase.READING_OFFER) { cancellation ->
         checkCapability()
         mutableState.value.remoteOffer?.let { transport.finishReceive(it.token) }
         update { it.copy(remoteOffer = null) }
-        val offer = transport.requestOffer(cancellation)
+        val offer = transport.requestOffer(cancellation, timeoutMillis)
         try {
             validateOffer(offer)
             checkSession(); cancellation.check()
@@ -120,6 +128,51 @@ class TransferController internal constructor(
         if (mutableState.value.completed.none { it.id == entryId }) throw TransferFailure(TransferFailure.Reason.STALE)
         documents.exportNewChild(entryId, treeUri.toString(), cancellation, ::progress)
         update { it.copy(phase = TransferPhase.RECEIVED, notice = "已创建新文件并回读校验 SHA-256；暂存原件仍保留。云端持久化由文档提供方负责。") }
+    }
+
+    suspend fun exportCompletedToPath(entryId: String, directory: File) = perform(TransferPhase.EXPORTING) { cancellation ->
+        val entry = mutableState.value.completed.firstOrNull { it.id == entryId }
+            ?: throw TransferFailure(TransferFailure.Reason.STALE)
+        if (!directory.exists() && !directory.mkdirs()) throw TransferFailure(TransferFailure.Reason.IO)
+        if (!Files.isDirectory(directory.toPath(), NOFOLLOW_LINKS)) throw TransferFailure(TransferFailure.Reason.IO)
+
+        val dot = entry.name.lastIndexOf('.')
+        var index = 0
+        var target: File
+        while (true) {
+            val name = if (index == 0) entry.name else if (dot > 0) {
+                "${entry.name.substring(0, dot)}($index)${entry.name.substring(dot)}"
+            } else "${entry.name}($index)"
+            target = File(directory, name)
+            try {
+                Files.newOutputStream(target.toPath(), CREATE_NEW, WRITE, NOFOLLOW_LINKS).use { output ->
+                    store.lease(entryId).use { lease ->
+                        val digest = MessageDigest.getInstance("SHA-256")
+                        val buffer = ByteArray(64 * 1024)
+                        var copied = 0L
+                        while (true) {
+                            cancellation.check()
+                            val count = lease.input.read(buffer)
+                            if (count < 0) break
+                            if (count == 0) continue
+                            output.write(buffer, 0, count)
+                            digest.update(buffer, 0, count)
+                            copied += count
+                            progress(TransferProgress(entry.name, copied, entry.size))
+                        }
+                        if (copied != entry.size || digest.digest().joinToString("") { "%02x".format(it) } != entry.sha256)
+                            throw TransferFailure(TransferFailure.Reason.SIZE_MISMATCH)
+                    }
+                }
+                break
+            } catch (_: FileAlreadyExistsException) {
+                index++
+            } catch (error: Exception) {
+                runCatching { Files.deleteIfExists(target.toPath()) }
+                throw error
+            }
+        }
+        update { it.copy(phase = TransferPhase.RECEIVED, notice = "已保存 ${target.name}；暂存原件仍保留。") }
     }
 
     /** Explicit stop-sharing/cancel; does not erase successfully received staged originals. */
@@ -166,6 +219,7 @@ class TransferController internal constructor(
             update { it.copy(phase = phase, error = null, notice = null, cancellable = true, progress = TransferProgress()) }
             block(cancellation)
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             val failure = (error as? TransferFailure)?.reason ?: TransferFailure.Reason.IO
             update { it.copy(phase = when {
                 offeredToken > 0 -> TransferPhase.OFFERED

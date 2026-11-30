@@ -100,6 +100,8 @@ struct RdpSession {
     pthread_mutex_t channel_mutex;
     atomic_int connected, terminating, surface_available;
     char status[1024], last_error[4096], diag[4096];
+    UINT32 disconnect_error_code;
+    char disconnect_error_reason[256];
     int fb_width, fb_height;
     size_t fb_size;
     uint32_t* fb_pixels; /* Android native RGBA byte order; no repeated R/B swaps. */
@@ -118,9 +120,11 @@ struct RdpSession {
     int disp_state; /* -1 disabled, 0 unnegotiated, 1 waiting caps, 2 ready, -2 failed */
     uint64_t max_monitor_area;
     int resize_pending, resize_width, resize_height, resize_scale;
+    int64_t post_connect_millis;
     int target_width, target_height, scaling_percent;
     JavaVM* java_vm;
     jobject java_connector;
+    jmethodID disconnected_callback;
     jmethodID cursor_shape_updated, cursor_hidden, cursor_default, cursor_position_updated;
     int touch_available;
     RdpgfxClientContext* gfx;
@@ -637,25 +641,12 @@ static UINT display_caps(DispClientContext* disp, UINT32 count, UINT32 factor_a,
         s_diag(s, "display-control=initial-layout-rejected");
         return CHANNEL_RC_OK;
     }
-    DISPLAY_CONTROL_MONITOR_LAYOUT layout = {0};
-    layout.Flags = DISPLAY_CONTROL_MONITOR_PRIMARY;
-    layout.Left = 0;
-    layout.Top = 0;
-    layout.Width = (UINT32)s->target_width;
-    layout.Height = (UINT32)s->target_height;
-    layout.PhysicalWidth = (UINT32)s->target_width;
-    layout.PhysicalHeight = (UINT32)s->target_height;
-    layout.Orientation = (s->target_width >= s->target_height) ? ORIENTATION_LANDSCAPE : ORIENTATION_PORTRAIT;
-    layout.DesktopScaleFactor = (UINT32)s->scaling_percent;
-    layout.DeviceScaleFactor = (UINT32)s->scaling_percent;
-    const UINT result = disp->SendMonitorLayout(disp, 1, &layout);
     pthread_mutex_lock(&s->mutex);
-    s->disp_state = result == CHANNEL_RC_OK ? 2 : -2;
+    s->disp_state = 2;
     pthread_mutex_unlock(&s->mutex);
-    if (result != CHANNEL_RC_OK) s_diag(s, "display-control=initial-layout-send-failed");
-    else s_diag(s, "display-control=initial-layout-sent");
+    s_diag(s, "display-control=caps-ready; initial-layout-deferred");
     SetEvent(s->wake_event);
-    return result;
+    return CHANNEL_RC_OK;
 }
 static BOOL network_characteristics(rdpAutoDetect* autodetect, RDP_TRANSPORT_TYPE transport,
     UINT16 sequence, const rdpNetworkCharacteristicsResult* result) {
@@ -991,6 +982,9 @@ static BOOL post_connect(freerdp* instance) {
     const int verified = session->certificate_verified && !session->certificate_superseded;
     pthread_mutex_unlock(&session->mutex);
     if (!verified) return FALSE;
+    pthread_mutex_lock(&session->mutex);
+    session->post_connect_millis = monotonic_us() / 1000;
+    pthread_mutex_unlock(&session->mutex);
     s_diag(session, "connection=post-connect");
 #ifdef __ANDROID__
     {
@@ -1502,12 +1496,27 @@ static BOOL process_commands(RdpSession* s) {
         UINT result = CHANNEL_RC_OK;
         BOOL layout_sent = FALSE;
         rdpSettings* settings = s->instance->context->settings;
-        const BOOL settings_updated =
+        pthread_mutex_lock(&s->mutex);
+        const int64_t post_connect_millis = s->post_connect_millis;
+        if (post_connect_millis <= 0 || monotonic_us() / 1000 - post_connect_millis < 500) {
+            s->resize_pending = 1;
+            pthread_mutex_unlock(&s->mutex);
+            pthread_mutex_unlock(&s->channel_mutex);
+            return TRUE;
+        }
+        pthread_mutex_unlock(&s->mutex);
+        const UINT32 negotiated_width = freerdp_settings_get_uint32(settings, FreeRDP_DesktopWidth);
+        const UINT32 negotiated_height = freerdp_settings_get_uint32(settings, FreeRDP_DesktopHeight);
+        if ((UINT32)width == negotiated_width && (UINT32)height == negotiated_height) {
+            layout_sent = TRUE;
+            s_diag(s, "display-control=layout-skipped; dimensions-unchanged");
+        }
+        const BOOL settings_updated = layout_sent || (
             freerdp_settings_set_uint32(settings, FreeRDP_DesktopWidth, (UINT32)width) &&
             freerdp_settings_set_uint32(settings, FreeRDP_DesktopHeight, (UINT32)height) &&
             freerdp_settings_set_uint32(settings, FreeRDP_DesktopScaleFactor, (UINT32)scale) &&
-            freerdp_settings_set_uint32(settings, FreeRDP_DeviceScaleFactor, (UINT32)scale);
-        if (settings_updated && s->disp && s->disp->SendMonitorLayout) {
+            freerdp_settings_set_uint32(settings, FreeRDP_DeviceScaleFactor, (UINT32)scale));
+        if (settings_updated && !layout_sent && s->disp && s->disp->SendMonitorLayout) {
             DISPLAY_CONTROL_MONITOR_LAYOUT layout = {0};
             layout.Flags = DISPLAY_CONTROL_MONITOR_PRIMARY;
             layout.Width = width; layout.Height = height;
