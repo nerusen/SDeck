@@ -3,6 +3,7 @@ package com.rdp.sync.service
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.graphics.drawable.Icon
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -30,6 +31,9 @@ class SDeckQuickSettingsTileService : TileService() {
 
     override fun onStartListening() {
         super.onStartListening()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            qsTile?.icon = Icon.createWithResource(this, R.drawable.ic_qs_sdeck_link)
+        }
         probeJob?.cancel()
         probeJob = serviceScope.launch {
             val pinnedId = (application as RdpSyncApplication).settingsStore.pinnedDeviceId.value

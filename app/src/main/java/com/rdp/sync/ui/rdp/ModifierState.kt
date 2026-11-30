@@ -1,6 +1,9 @@
 package com.rdp.sync.ui.rdp
 
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Shared atomic modifier state between MagneticEdgeHud and RdpDesktopView.
@@ -10,22 +13,37 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class ModifierState {
     private val state = AtomicInteger(0)
+    private val _ctrlActive = MutableStateFlow(false)
+    private val _altActive = MutableStateFlow(false)
+    private val _shiftActive = MutableStateFlow(false)
+    private val _metaActive = MutableStateFlow(false)
+    val ctrlActive: StateFlow<Boolean> = _ctrlActive.asStateFlow()
+    val altActive: StateFlow<Boolean> = _altActive.asStateFlow()
+    val shiftActive: StateFlow<Boolean> = _shiftActive.asStateFlow()
+    val metaActive: StateFlow<Boolean> = _metaActive.asStateFlow()
+
+    private fun syncFlows(value: Int) {
+        _ctrlActive.value = (value and CTRL_MASK) != 0
+        _altActive.value = (value and ALT_MASK) != 0
+        _shiftActive.value = (value and SHIFT_MASK) != 0
+        _metaActive.value = (value and META_MASK) != 0
+    }
     
     var ctrlLatched: Boolean
         get() = (state.get() and CTRL_MASK) != 0
-        set(value) { if (value) state.getAndUpdate { it or CTRL_MASK } else state.getAndUpdate { it and CTRL_MASK.inv() } }
+        set(value) { state.getAndUpdate { if (value) it or CTRL_MASK else it and CTRL_MASK.inv() }; syncFlows(state.get()) }
     
     var altLatched: Boolean
         get() = (state.get() and ALT_MASK) != 0
-        set(value) { if (value) state.getAndUpdate { it or ALT_MASK } else state.getAndUpdate { it and ALT_MASK.inv() } }
+        set(value) { state.getAndUpdate { if (value) it or ALT_MASK else it and ALT_MASK.inv() }; syncFlows(state.get()) }
     
     var shiftLatched: Boolean
         get() = (state.get() and SHIFT_MASK) != 0
-        set(value) { if (value) state.getAndUpdate { it or SHIFT_MASK } else state.getAndUpdate { it and SHIFT_MASK.inv() } }
+        set(value) { state.getAndUpdate { if (value) it or SHIFT_MASK else it and SHIFT_MASK.inv() }; syncFlows(state.get()) }
     
     var metaLatched: Boolean
         get() = (state.get() and META_MASK) != 0
-        set(value) { if (value) state.getAndUpdate { it or META_MASK } else state.getAndUpdate { it and META_MASK.inv() } }
+        set(value) { state.getAndUpdate { if (value) it or META_MASK else it and META_MASK.inv() }; syncFlows(state.get()) }
     
     val hasModifiers: Boolean get() = state.get() != 0
 
@@ -35,22 +53,21 @@ class ModifierState {
     fun tap(mask: Int): Boolean {
         while (true) {
             val current = state.get()
-            val latched = (current and mask) != 0
-            val locked = (current and (mask shl 4)) != 0
-            val updated = when {
-                latched -> (current and mask.inv()) or (mask shl 4)
-                locked -> current and (mask shl 4).inv()
-                else -> current or mask
+            val active = (current and mask) != 0
+            val updated = if (active) current and mask.inv() else current or mask
+            if (state.compareAndSet(current, updated)) {
+                syncFlows(updated)
+                return (updated and mask) != 0
             }
-            if (state.compareAndSet(current, updated)) return (updated and (mask or (mask shl 4))) != 0
         }
     }
 
     fun releaseLatched(mask: Int) {
         state.getAndUpdate { it and mask.inv() }
+        syncFlows(state.get())
     }
     
-    fun releaseAll() { state.set(0) }
+    fun releaseAll() { state.set(0); syncFlows(0) }
     
     companion object {
         private const val CTRL_MASK = 1 shl 0

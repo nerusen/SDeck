@@ -15,6 +15,8 @@ import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.os.Handler
+import android.os.Looper
 import android.view.ViewConfiguration
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
@@ -60,6 +62,14 @@ class RdpDesktopView(
             imeDiagnosticCount = 0
             imeDiagnosticDropped = 0
         }
+
+    private fun releaseActiveModifiers() {
+        if (modifierState.isLatched(ModifierState.CTRL)) input.enqueueKey(0x1D, false)
+        if (modifierState.isLatched(ModifierState.ALT)) input.enqueueKey(0x38, false)
+        if (modifierState.isLatched(ModifierState.SHIFT)) input.enqueueKey(0x2A, false)
+        if (modifierState.isLatched(ModifierState.META)) input.enqueueKey(0xE05B, false)
+        modifierState.releaseAll()
+    }
 
     private fun traceIme(connection: Long, operation: String, argumentLength: Int, before: Int, after: Int) {
         val observer = imeDiagnosticObserver ?: return
@@ -143,6 +153,17 @@ class RdpDesktopView(
     private var previousCenterX = 0f
     private var previousCenterY = 0f
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private var twoFingerScrollSensitivity = 2.0f
+    private var rightClickTriggerMode = "ON_HOLD"
+    private var rightClickHoldDelayMs = 450
+    private var zoomLocked = true
+    private val gestureHandler = Handler(Looper.getMainLooper())
+    private var rightClickConsumed = false
+    private var rightClickArmed = false
+    private var rightClickRunnable: Runnable? = null
+    private var threeFingerDownTime = 0L
+    private var threeFingerStartY = 0f
+    private var threeFingerTriggered = false
 
     init {
         isFocusable = true
@@ -162,6 +183,17 @@ class RdpDesktopView(
 
     fun setTwoFingerTapAction(action: String) {
         twoFingerTapAction = if (action == "KEYBOARD") "KEYBOARD" else "RIGHT_CLICK"
+    }
+
+    fun setGestureSettings(sensitivity: Float, triggerMode: String, holdDelayMs: Int, zoomLock: Boolean) {
+        twoFingerScrollSensitivity = sensitivity.coerceIn(0.5f, 4.0f)
+        rightClickTriggerMode = if (triggerMode == "ON_RELEASE") "ON_RELEASE" else "ON_HOLD"
+        rightClickHoldDelayMs = holdDelayMs.coerceIn(250, 1000)
+        zoomLocked = zoomLock
+    }
+
+    fun setZoomLocked(locked: Boolean) {
+        zoomLocked = locked
     }
 
     fun resetZoom() {
@@ -370,6 +402,22 @@ class RdpDesktopView(
                 downX = event.x; downY = event.y; lastX = event.x; lastY = event.y
                 downTime = event.eventTime; lastMoveEventMs = event.eventTime
                 moved = false; multiGesture = false; mouseDragging = false
+                rightClickConsumed = false
+                rightClickArmed = false
+                rightClickRunnable?.let(gestureHandler::removeCallbacks)
+                rightClickRunnable = Runnable {
+                    if (activeTouch && !moved && !rightClickConsumed) {
+                        rightClickArmed = true
+                        if (rightClickTriggerMode == "ON_HOLD") {
+                            rightClickConsumed = true
+                            val remote = viewport.toRemote(downX, downY, clamp = true)
+                            if (remote != null) {
+                                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                input.enqueuePointerClick(remote.x.toInt(), remote.y.toInt(), 2)
+                            }
+                        }
+                    }
+                }.also { gestureHandler.postDelayed(it, rightClickHoldDelayMs.toLong()) }
                 twoFingerTapCandidate = false; twoFingerPinching = false
                 val doubleTapRadius = (touchSlop * 3f).coerceAtLeast(24f)
                 pointerDoubleTapDragCandidate = pointerMode &&
@@ -383,6 +431,8 @@ class RdpDesktopView(
             MotionEvent.ACTION_POINTER_DOWN -> {
                 if (!multiGesture) cancelRemoteTouch(event)
                 multiGesture = true
+                rightClickRunnable?.let(gestureHandler::removeCallbacks)
+                rightClickConsumed = true
                 if (event.pointerCount == 2) {
                     twoFingerTapCandidate = true
                     twoFingerPinching = false
@@ -393,10 +443,25 @@ class RdpDesktopView(
                 } else {
                     twoFingerTapCandidate = false
                 }
+                if (event.pointerCount == 3) {
+                    threeFingerDownTime = event.eventTime
+                    threeFingerStartY = (event.getY(0) + event.getY(1) + event.getY(2)) / 3f
+                    threeFingerTriggered = false
+                }
             }
             MotionEvent.ACTION_MOVE -> {
                 if (multiGesture) {
-                    if (event.pointerCount >= 2) {
+                    if (event.pointerCount == 3) {
+                        val elapsed = event.eventTime - threeFingerDownTime
+                        val centerY = (event.getY(0) + event.getY(1) + event.getY(2)) / 3f
+                        val downDistance = centerY - threeFingerStartY
+                        if (!threeFingerTriggered && elapsed in 1L..400L && downDistance > touchSlop * 4f) {
+                            threeFingerTriggered = true
+                            rightClickRunnable?.let(gestureHandler::removeCallbacks)
+                            rightClickConsumed = true
+                            input.enqueueShortcut(0xE05B, 0xE037)
+                        }
+                    } else if (event.pointerCount >= 2) {
                         val centerX = (event.getX(0) + event.getX(1)) / 2f
                         val centerY = (event.getY(0) + event.getY(1)) / 2f
                         val span = hypot(event.getX(0) - event.getX(1), event.getY(0) - event.getY(1))
@@ -408,18 +473,23 @@ class RdpDesktopView(
                         }
                         if (pointerMode && !twoFingerPinching && spanDelta < touchSlop * 1.35f) {
                             // Density-normalized 2-finger smooth trackpad scrolling in Pointer mode
-                            scrollRemainderX -= dCenterX * pointerTwoFingerWheelScale
-                            scrollRemainderY += dCenterY * pointerTwoFingerWheelScale
+                            scrollRemainderX -= dCenterX * pointerTwoFingerWheelScale * twoFingerScrollSensitivity
+                            scrollRemainderY += dCenterY * pointerTwoFingerWheelScale * twoFingerScrollSensitivity
                             val wx = scrollRemainderX.roundToInt()
                             val wy = scrollRemainderY.roundToInt()
                             scrollRemainderX -= wx
                             scrollRemainderY -= wy
                             if (wx != 0) input.enqueueHWheel(cursorX.toInt(), cursorY.toInt(), wx)
                             if (wy != 0) input.enqueueWheel(cursorX.toInt(), cursorY.toInt(), wy)
-                        } else if (previousSpan > 0f) {
+                        } else if (!zoomLocked && previousSpan > 0f) {
                             twoFingerPinching = true
                             val factor = if (previousSpan > touchSlop) span / previousSpan else 1f
                             viewport.transform(factor, dCenterX, dCenterY, previousCenterX, previousCenterY)
+                        } else {
+                            if (zoomLocked) {
+                                twoFingerPinching = true
+                                viewport.transform(1f, dCenterX, dCenterY, previousCenterX, previousCenterY)
+                            }
                         }
                         updateMultiOrigin(event)
                         invalidate()
@@ -464,7 +534,10 @@ class RdpDesktopView(
                         } else {
                             viewport.toRemote(x, y, clamp = true)?.let { direct(event, 1, it, index) }
                         }
-                        moved = moved || movement
+                        if (movement) {
+                            moved = true
+                            rightClickRunnable?.let(gestureHandler::removeCallbacks)
+                        }
                         lastX = x; lastY = y
                     }
                 }
@@ -496,13 +569,22 @@ class RdpDesktopView(
                 previousSpan = 0f
             }
             MotionEvent.ACTION_UP -> {
+                rightClickRunnable?.let(gestureHandler::removeCallbacks)
+                if (rightClickArmed && rightClickTriggerMode == "ON_RELEASE") {
+                    val remote = viewport.toRemote(event.x, event.y, clamp = true)
+                    if (remote != null) {
+                        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        input.enqueuePointerClick(remote.x.toInt(), remote.y.toInt(), 2)
+                    }
+                    rightClickConsumed = true
+                }
                 if (activeTouch && !multiGesture) {
                     if (pointerMode) {
                         lastInputTarget = ViewportTransform.Point(cursorX, cursorY)
                         if (mouseDragging) {
                             input.enqueueMouseButton(cursorX.toInt(), cursorY.toInt(), 1, false)
-                        } else if (!moved) {
-                            val isLongPress = event.eventTime - downTime >= ViewConfiguration.getLongPressTimeout()
+                        } else if (!moved && !rightClickConsumed) {
+                            val isLongPress = event.eventTime - downTime >= rightClickHoldDelayMs
                             val btn = if (isLongPress) 2 else 1
                             triggerTapRipple(
                                 viewport.left + cursorX * viewport.scale,
@@ -518,8 +600,8 @@ class RdpDesktopView(
                             }
                         }
                     } else {
-                        if (!moved) triggerTapRipple(event.x, event.y)
-                        viewport.toRemote(event.x, event.y, clamp = true)?.let { direct(event, 2, it, 0) }
+                        if (!moved && !rightClickConsumed) triggerTapRipple(event.x, event.y)
+                        if (!rightClickConsumed) viewport.toRemote(event.x, event.y, clamp = true)?.let { direct(event, 2, it, 0) }
                     }
                     if (!moved) performClick()
                 }
@@ -571,6 +653,10 @@ class RdpDesktopView(
     }
 
     private fun cancelGesture() {
+        rightClickRunnable?.let(gestureHandler::removeCallbacks)
+        rightClickRunnable = null
+        rightClickConsumed = false
+        rightClickArmed = false
         input.releasePressedInputs()
         activeTouch = false; mouseDragging = false; primaryId = -1; mouseButtons = 0; multiGesture = false
         pointerDoubleTapDragCandidate = false; lastPointerTapUpTime = Long.MIN_VALUE
@@ -667,12 +753,7 @@ class RdpDesktopView(
                     } else {
                         buffer.commit(textString)
                     }
-                    if (textString.isNotEmpty()) {
-                        if (modifierState.isLatched(ModifierState.CTRL)) { input.enqueueKey(0x1D, false); modifierState.releaseLatched(ModifierState.CTRL) }
-                        if (modifierState.isLatched(ModifierState.ALT)) { input.enqueueKey(0x38, false); modifierState.releaseLatched(ModifierState.ALT) }
-                        if (modifierState.isLatched(ModifierState.SHIFT)) { input.enqueueKey(0x2A, false); modifierState.releaseLatched(ModifierState.SHIFT) }
-                        if (modifierState.isLatched(ModifierState.META)) { input.enqueueKey(0xE05B, false); modifierState.releaseLatched(ModifierState.META) }
-                    }
+                    if (textString.isNotEmpty()) releaseActiveModifiers()
                     true
                 }
 
@@ -684,12 +765,20 @@ class RdpDesktopView(
 
             override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean =
                 observed("delete-code-units", beforeLength) {
+                    if (beforeLength > 0 || afterLength > 0) {
+                        input.enqueueKeyStroke(0x0E)
+                        releaseActiveModifiers()
+                    }
                     buffer.deleteCodeUnits(beforeLength, afterLength)
                     true
                 }
 
             override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean =
                 observed("delete-code-points", beforeLength) {
+                    if (beforeLength > 0 || afterLength > 0) {
+                        input.enqueueKeyStroke(0x0E)
+                        releaseActiveModifiers()
+                    }
                     buffer.deleteCodePoints(beforeLength, afterLength)
                     true
                 }
@@ -764,10 +853,14 @@ class RdpDesktopView(
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
-        if (unicodeKeys.remove(keyCode)) return true
+        if (unicodeKeys.remove(keyCode)) {
+            if (modifierState.hasModifiers) releaseActiveModifiers()
+            return true
+        }
         val scan = keyScanCode(keyCode)
         if (scan != null) {
             input.enqueueKey(scan, false)
+            if (modifierState.hasModifiers) releaseActiveModifiers()
             return true
         }
         return super.onKeyUp(keyCode, event)

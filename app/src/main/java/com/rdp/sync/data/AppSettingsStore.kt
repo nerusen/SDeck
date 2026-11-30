@@ -6,6 +6,8 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -61,6 +63,11 @@ data class AppSettings(
     val credentialProfiles: List<CredentialProfile> = emptyList(),
     val gatewayProfiles: List<GatewayProfile> = emptyList(),
     val twoFingerTapAction: String = "RIGHT_CLICK",
+    val keyboardViewportMode: String = "RESIZE",
+    val twoFingerScrollSensitivity: Float = 2.0f,
+    val rightClickTriggerMode: String = "ON_HOLD",
+    val rightClickHoldDelayMs: Int = 450,
+    val lockViewportZoom: Boolean = true,
     val customTransferFolderUri: String = "",
     val customTransferFolderPath: String = ""
 )
@@ -97,6 +104,11 @@ class AppSettingsStore(private val context: Context) {
         val CREDENTIAL_PROFILES = stringPreferencesKey("credential_profiles")
         val GATEWAY_PROFILES = stringPreferencesKey("gateway_profiles")
         val TWO_FINGER_TAP_ACTION = stringPreferencesKey("two_finger_tap_action")
+        val KEYBOARD_VIEWPORT_MODE = stringPreferencesKey("keyboard_viewport_mode")
+        val TWO_FINGER_SCROLL_SENSITIVITY = floatPreferencesKey("two_finger_scroll_sensitivity")
+        val RIGHT_CLICK_TRIGGER_MODE = stringPreferencesKey("right_click_trigger_mode")
+        val RIGHT_CLICK_HOLD_DELAY_MS = intPreferencesKey("right_click_hold_delay_ms")
+        val LOCK_VIEWPORT_ZOOM = booleanPreferencesKey("lock_viewport_zoom")
         val CUSTOM_TRANSFER_FOLDER_URI = stringPreferencesKey("custom_transfer_folder_uri")
         val CUSTOM_TRANSFER_FOLDER_PATH = stringPreferencesKey("custom_transfer_folder_path")
     }
@@ -131,6 +143,15 @@ class AppSettingsStore(private val context: Context) {
             twoFingerTapAction = prefs[Keys.TWO_FINGER_TAP_ACTION]?.takeIf {
                 it == "RIGHT_CLICK" || it == "KEYBOARD"
             } ?: "RIGHT_CLICK",
+            keyboardViewportMode = prefs[Keys.KEYBOARD_VIEWPORT_MODE]?.takeIf {
+                it == "FIXED_SCROLLABLE"
+            } ?: "RESIZE",
+            twoFingerScrollSensitivity = (prefs[Keys.TWO_FINGER_SCROLL_SENSITIVITY] ?: 2.0f).coerceIn(0.5f, 4.0f),
+            rightClickTriggerMode = prefs[Keys.RIGHT_CLICK_TRIGGER_MODE]?.takeIf {
+                it == "ON_RELEASE"
+            } ?: "ON_HOLD",
+            rightClickHoldDelayMs = (prefs[Keys.RIGHT_CLICK_HOLD_DELAY_MS] ?: 450).coerceIn(250, 1000),
+            lockViewportZoom = prefs[Keys.LOCK_VIEWPORT_ZOOM] ?: true,
             customTransferFolderUri = prefs[Keys.CUSTOM_TRANSFER_FOLDER_URI] ?: "",
             customTransferFolderPath = prefs[Keys.CUSTOM_TRANSFER_FOLDER_PATH] ?: ""
         )
@@ -240,6 +261,26 @@ class AppSettingsStore(private val context: Context) {
     suspend fun updateTwoFingerTapAction(action: String) {
         val normalized = if (action == "KEYBOARD") "KEYBOARD" else "RIGHT_CLICK"
         context.dataStore.edit { it[Keys.TWO_FINGER_TAP_ACTION] = normalized }
+    }
+
+    suspend fun updateKeyboardViewportMode(mode: String) {
+        context.dataStore.edit { it[Keys.KEYBOARD_VIEWPORT_MODE] = if (mode == "FIXED_SCROLLABLE") mode else "RESIZE" }
+    }
+
+    suspend fun updateTwoFingerScrollSensitivity(value: Float) {
+        context.dataStore.edit { it[Keys.TWO_FINGER_SCROLL_SENSITIVITY] = value.coerceIn(0.5f, 4.0f) }
+    }
+
+    suspend fun updateRightClickTriggerMode(mode: String) {
+        context.dataStore.edit { it[Keys.RIGHT_CLICK_TRIGGER_MODE] = if (mode == "ON_RELEASE") mode else "ON_HOLD" }
+    }
+
+    suspend fun updateRightClickHoldDelayMs(value: Int) {
+        context.dataStore.edit { it[Keys.RIGHT_CLICK_HOLD_DELAY_MS] = value.coerceIn(250, 1000) }
+    }
+
+    suspend fun updateLockViewportZoom(value: Boolean) {
+        context.dataStore.edit { it[Keys.LOCK_VIEWPORT_ZOOM] = value }
     }
 
     suspend fun updateCustomTransferFolder(uri: String, path: String) {

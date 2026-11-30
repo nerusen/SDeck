@@ -151,6 +151,8 @@ internal fun MagneticEdgeHud(
     onSettings: () -> Unit,
     onPaste: () -> Unit,
     onResetZoom: () -> Unit,
+    onLockZoom: (Boolean) -> Unit = {},
+    onShareFile: () -> Unit = {},
     onSendFiles: () -> Unit,
     onReceiveFiles: () -> Unit,
     onExit: () -> Unit,
@@ -407,6 +409,22 @@ internal fun MagneticEdgeHud(
                             )
                             HudBentoTile(
                                 icon = Icons.Default.ZoomOutMap,
+                                label = if (settings.lockViewportZoom) context.getString(R.string.unlock_zoom) else context.getString(R.string.lock_zoom),
+                                active = settings.lockViewportZoom,
+                                enabled = connected,
+                                modifier = Modifier.weight(1f),
+                                onClick = { scope.launch { settingsStore.updateLockViewportZoom(!settings.lockViewportZoom); onLockZoom(!settings.lockViewportZoom) } }
+                            )
+                            HudBentoTile(
+                                icon = Icons.Default.FolderCopy,
+                                label = context.getString(R.string.share_file),
+                                active = false,
+                                enabled = connected,
+                                modifier = Modifier.weight(1f),
+                                onClick = { expanded = false; onShareFile() }
+                            )
+                            HudBentoTile(
+                                icon = Icons.Default.ZoomOutMap,
                                 label = context.getString(R.string.reset_view),
                                 active = false,
                                 enabled = connected,
@@ -502,16 +520,16 @@ internal fun SessionImeQuickBar(
 ) {
     val context = LocalContext.current
     val colors = SDeckTheme.colors
-    var latchedCtrl by remember { mutableStateOf(false) }
-    var latchedAlt by remember { mutableStateOf(false) }
-    var latchedShift by remember { mutableStateOf(false) }
-    var latchedMeta by remember { mutableStateOf(false) }
+    val latchedCtrl by modifierState.ctrlActive.collectAsState()
+    val latchedAlt by modifierState.altActive.collectAsState()
+    val latchedShift by modifierState.shiftActive.collectAsState()
+    val latchedMeta by modifierState.metaActive.collectAsState()
 
     fun releaseLatched() {
-        if (latchedCtrl) { input.enqueueKey(0x1D, false); latchedCtrl = false; modifierState.ctrlLatched = false }
-        if (latchedAlt) { input.enqueueKey(0x38, false); latchedAlt = false; modifierState.altLatched = false }
-        if (latchedShift) { input.enqueueKey(0x2A, false); latchedShift = false; modifierState.shiftLatched = false }
-        if (latchedMeta) { input.enqueueKey(0xE05B, false); latchedMeta = false; modifierState.metaLatched = false }
+        if (latchedCtrl) { input.enqueueKey(0x1D, false); modifierState.ctrlLatched = false }
+        if (latchedAlt) { input.enqueueKey(0x38, false); modifierState.altLatched = false }
+        if (latchedShift) { input.enqueueKey(0x2A, false); modifierState.shiftLatched = false }
+        if (latchedMeta) { input.enqueueKey(0xE05B, false); modifierState.metaLatched = false }
     }
 
     DisposableEffect(visible) {
@@ -537,27 +555,23 @@ internal fun SessionImeQuickBar(
             ) {
                 HudLatchChip("Ctrl", latchedCtrl) {
                     val before = modifierState.ctrlLatched
-                    latchedCtrl = modifierState.tap(ModifierState.CTRL)
-                    modifierState.ctrlLatched = latchedCtrl
-                    if (!before) input.enqueueKey(0x1D, true) else if (!latchedCtrl) input.enqueueKey(0x1D, false)
+                    val active = modifierState.tap(ModifierState.CTRL)
+                    if (!before && active) input.enqueueKey(0x1D, true) else if (before && !active) input.enqueueKey(0x1D, false)
                 }
                 HudLatchChip("Alt", latchedAlt) {
                     val before = modifierState.altLatched
-                    latchedAlt = modifierState.tap(ModifierState.ALT)
-                    modifierState.altLatched = latchedAlt
-                    if (!before) input.enqueueKey(0x38, true) else if (!latchedAlt) input.enqueueKey(0x38, false)
+                    val active = modifierState.tap(ModifierState.ALT)
+                    if (!before && active) input.enqueueKey(0x38, true) else if (before && !active) input.enqueueKey(0x38, false)
                 }
                 HudLatchChip("Shift", latchedShift) {
                     val before = modifierState.shiftLatched
-                    latchedShift = modifierState.tap(ModifierState.SHIFT)
-                    modifierState.shiftLatched = latchedShift
-                    if (!before) input.enqueueKey(0x2A, true) else if (!latchedShift) input.enqueueKey(0x2A, false)
+                    val active = modifierState.tap(ModifierState.SHIFT)
+                    if (!before && active) input.enqueueKey(0x2A, true) else if (before && !active) input.enqueueKey(0x2A, false)
                 }
                 HudLatchChip("Win", latchedMeta) {
                     val before = modifierState.metaLatched
-                    latchedMeta = modifierState.tap(ModifierState.META)
-                    modifierState.metaLatched = latchedMeta
-                    if (!before) input.enqueueKey(0xE05B, true) else if (!latchedMeta) input.enqueueKey(0xE05B, false)
+                    val active = modifierState.tap(ModifierState.META)
+                    if (!before && active) input.enqueueKey(0xE05B, true) else if (before && !active) input.enqueueKey(0xE05B, false)
                 }
                 HudKeyChip("Esc", true) { input.enqueueKeyStroke(0x01); releaseLatched() }
                 HudKeyChip("Tab", true) { input.enqueueKeyStroke(0x0F); releaseLatched() }

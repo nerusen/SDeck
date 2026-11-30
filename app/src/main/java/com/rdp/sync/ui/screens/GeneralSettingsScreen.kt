@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -128,6 +129,62 @@ fun GeneralSettingsScreen(onBack: () -> Unit) {
                             stringResource(R.string.two_finger_tap_action),
                             style = SDeckType.body.copy(color = c.textPrimary)
                         )
+                        Text(stringResource(R.string.keyboard_viewport_behavior), style = SDeckType.body.copy(color = c.textPrimary))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            Box(
+                                Modifier.weight(1f).clip(SDeckShape.card)
+                                    .border(
+                                        width = if (settings.keyboardViewportMode == "RESIZE") 2.dp else SDeckShape.hairline,
+                                        color = if (settings.keyboardViewportMode == "RESIZE") c.accentPrimary else c.border,
+                                        shape = SDeckShape.card
+                                    )
+                                    .clickable { scope.launch { store.updateKeyboardViewportMode("RESIZE") } }
+                                    .padding(SDeckSpace.s12)
+                            ) { Text(stringResource(R.string.keyboard_resize), style = SDeckType.secondary.copy(color = c.textPrimary)) }
+                            Box(
+                                Modifier.weight(1f).clip(SDeckShape.card)
+                                    .border(
+                                        width = if (settings.keyboardViewportMode == "FIXED_SCROLLABLE") 2.dp else SDeckShape.hairline,
+                                        color = if (settings.keyboardViewportMode == "FIXED_SCROLLABLE") c.accentPrimary else c.border,
+                                        shape = SDeckShape.card
+                                    )
+                                    .clickable { scope.launch { store.updateKeyboardViewportMode("FIXED_SCROLLABLE") } }
+                                    .padding(SDeckSpace.s12)
+                            ) { Text(stringResource(R.string.keyboard_fixed_scrollable), style = SDeckType.secondary.copy(color = c.textPrimary)) }
+                        }
+
+                        Text(stringResource(R.string.two_finger_scroll_sensitivity), style = SDeckType.body.copy(color = c.textPrimary))
+                        Slider(
+                            value = settings.twoFingerScrollSensitivity,
+                            onValueChange = { scope.launch { store.updateTwoFingerScrollSensitivity(it) } },
+                            valueRange = 0.5f..4.0f,
+                            steps = 6
+                        )
+
+                        Text(stringResource(R.string.right_click_trigger), style = SDeckType.body.copy(color = c.textPrimary))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            Box(
+                                Modifier.weight(1f).clip(SDeckShape.card)
+                                    .border(width = if (settings.rightClickTriggerMode == "ON_HOLD") 2.dp else SDeckShape.hairline, color = if (settings.rightClickTriggerMode == "ON_HOLD") c.accentPrimary else c.border, shape = SDeckShape.card)
+                                    .clickable { scope.launch { store.updateRightClickTriggerMode("ON_HOLD") } }
+                                    .padding(SDeckSpace.s12)
+                            ) { Text(stringResource(R.string.right_click_on_hold), style = SDeckType.secondary.copy(color = c.textPrimary)) }
+                            Box(
+                                Modifier.weight(1f).clip(SDeckShape.card)
+                                    .border(width = if (settings.rightClickTriggerMode == "ON_RELEASE") 2.dp else SDeckShape.hairline, color = if (settings.rightClickTriggerMode == "ON_RELEASE") c.accentPrimary else c.border, shape = SDeckShape.card)
+                                    .clickable { scope.launch { store.updateRightClickTriggerMode("ON_RELEASE") } }
+                                    .padding(SDeckSpace.s12)
+                            ) { Text(stringResource(R.string.right_click_on_release), style = SDeckType.secondary.copy(color = c.textPrimary)) }
+                        }
+                        Text(stringResource(R.string.right_click_hold_delay, settings.rightClickHoldDelayMs), style = SDeckType.secondary.copy(color = c.textSecondary))
+                        Slider(
+                            value = settings.rightClickHoldDelayMs.toFloat(),
+                            onValueChange = { scope.launch { store.updateRightClickHoldDelayMs((it / 50f).toInt() * 50) } },
+                            valueRange = 250f..1000f,
+                            steps = 14
+                        )
+                        SDeckToggleRow(label = stringResource(R.string.lock_viewport_zoom), checked = settings.lockViewportZoom, onCheckedChange = { scope.launch { store.updateLockViewportZoom(it) } })
+
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                             Box(
                                 Modifier.weight(1f).clip(SDeckShape.card)

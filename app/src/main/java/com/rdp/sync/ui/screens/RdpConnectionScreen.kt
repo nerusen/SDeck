@@ -169,6 +169,15 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     LaunchedEffect(effectiveOrientation) {
         activity?.requestedOrientation = effectiveOrientation
     }
+
+    LaunchedEffect(appSettings.keyboardViewportMode) {
+        activity?.window?.setSoftInputMode(
+            if (appSettings.keyboardViewportMode == "FIXED_SCROLLABLE")
+                android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+            else
+                android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        )
+    }
     
     DisposableEffect(Unit) {
         onDispose {
@@ -326,6 +335,10 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
             if (event == Lifecycle.Event.ON_RESUME && !imeVisible) {
                 (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
                     .hideSoftInputFromWindow(localView.windowToken, 0)
+            }
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                modifierState.releaseAll()
+                input.releasePressedInputs()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -731,6 +744,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     SessionViewportLayout(
         fullscreen = fullscreen,
         hudDockState = hudDockState,
+        keyboardViewportMode = appSettings.keyboardViewportMode,
         onLocalDesktopSize = { localDesktopSize = it },
         onLogicalViewport = {
             if (it.width > 0 && it.height > 0) {
@@ -765,11 +779,13 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                             desktopView = view
                             view.setPointerMode(pointerMode)
                             view.setTwoFingerTapAction(appSettings.twoFingerTapAction)
+                            view.setGestureSettings(appSettings.twoFingerScrollSensitivity, appSettings.rightClickTriggerMode, appSettings.rightClickHoldDelayMs, appSettings.lockViewportZoom)
                             view.setLogicalViewport(viewportSize.width, viewportSize.height)
                         } },
                         update = {
                             it.setPointerMode(pointerMode)
                             it.setTwoFingerTapAction(appSettings.twoFingerTapAction)
+                            it.setGestureSettings(appSettings.twoFingerScrollSensitivity, appSettings.rightClickTriggerMode, appSettings.rightClickHoldDelayMs, appSettings.lockViewportZoom)
                             it.setLogicalViewport(viewportSize.width, viewportSize.height)
                         },
                         modifier = Modifier.fillMaxSize()
@@ -867,6 +883,27 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 onSettings = { showSettings = true },
                 onPaste = { showPaste = true },
                 onResetZoom = { desktopView?.resetZoom() },
+                onLockZoom = { locked -> desktopView?.setZoomLocked(locked) },
+                onShareFile = {
+                    RdpConnector.requestQuickFilePull(appSettings.customTransferFolderUri, appSettings.customTransferFolderPath)
+                    input.enqueueShortcut(0x1D, 0x2E)
+                    val controller = transferController
+                    if (controller != null) {
+                        uiScope.launch {
+                            delay(450)
+                            controller.requestReceiveOffer()
+                            delay(450)
+                            controller.acceptReceive()
+                            delay(300)
+                            val uri = appSettings.customTransferFolderUri.takeIf { it.isNotBlank() }?.let(Uri::parse)
+                            if (uri != null) {
+                                controller.state.value.completed.forEach { completed ->
+                                    controller.exportCompleted(completed.id, uri)
+                                }
+                            }
+                        }
+                    }
+                },
                 onSendFiles = { openFiles(FileTransferDirection.SEND) },
                 onReceiveFiles = { openFiles(FileTransferDirection.RECEIVE) },
                 onExit = ::requestExit,

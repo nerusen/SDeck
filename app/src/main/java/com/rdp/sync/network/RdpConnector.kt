@@ -11,11 +11,17 @@ import android.content.ClipboardManager
 import android.content.ClipData
 import android.os.Handler
 import android.os.Looper
+import android.net.Uri
+import androidx.documentfile.provider.DocumentFile
 import com.rdp.sync.display.*
 import com.rdp.sync.sharedspace.SharedSpaceListingResult
 import com.rdp.sync.sharedspace.SharedSpaceReadResult
 import com.rdp.sync.storage.PhoneStorageAccess
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 object RdpConnector {
     init {
@@ -113,6 +119,20 @@ object RdpConnector {
     @Volatile private var bufferedAndroidClipboard = ""
     @Volatile private var lastSyncedClipboardText = ""
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val filePullScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile private var pendingQuickFilePull = false
+    @Volatile private var quickFileFolderUri = ""
+    @Volatile private var quickFileFolderPath = ""
+
+    fun requestQuickFilePull(folderUri: String = "", folderPath: String = "") {
+        pendingQuickFilePull = true
+        quickFileFolderUri = folderUri
+        quickFileFolderPath = folderPath
+    }
+
+    fun clearQuickFilePull() {
+        pendingQuickFilePull = false
+    }
 
     /** FreeRDP/WinPR requires a writable HOME even on Android before context creation. */
     @Synchronized fun initialize(context: Context): Boolean {
@@ -532,6 +552,58 @@ object RdpConnector {
     }
 
     fun sendClipboardText(text: String): Int = bufferAndroidClipboardText(text)
+
+    @JvmStatic
+    fun onRemoteFileReceived(fileName: String, data: ByteArray) {
+        if (!pendingQuickFilePull) return
+        val context = appContext ?: return
+        val safeName = fileName.substringAfterLast('\\').substringAfterLast('/').ifBlank { "shared-file" }
+        filePullScope.launch {
+            val savedName = try {
+                var resultName = safeName
+                val treeUri = quickFileFolderUri.takeIf { it.isNotBlank() }?.let(Uri::parse)
+                if (treeUri != null) {
+                    val root = DocumentFile.fromTreeUri(context, treeUri)
+                    if (root != null) {
+                        var copy = 1
+                        while (root.findFile(resultName)?.exists() == true) {
+                            val dot = safeName.lastIndexOf('.')
+                            resultName = if (dot > 0) "${safeName.substring(0, dot)}($copy)${safeName.substring(dot)}"
+                            else "${safeName}($copy)"
+                            copy++
+                        }
+                        val mime = context.contentResolver.getType(treeUri) ?: "application/octet-stream"
+                        val file = root.createFile(mime, resultName)
+                        val stream = file?.let { context.contentResolver.openOutputStream(it.uri) }
+                        stream?.use { it.write(data); it.flush() }
+                    }
+                } else {
+                    val folder = if (quickFileFolderPath.isNotBlank()) java.io.File(quickFileFolderPath)
+                    else context.getExternalFilesDir("SDeckTransfer")
+                    if (folder != null) {
+                        if (!folder.exists()) folder.mkdirs()
+                        var target = java.io.File(folder, resultName)
+                        var copy = 1
+                        while (target.exists()) {
+                            val dot = safeName.lastIndexOf('.')
+                            val candidate = if (dot > 0) "${safeName.substring(0, dot)}($copy)${safeName.substring(dot)}"
+                            else "${safeName}($copy)"
+                            target = java.io.File(folder, candidate)
+                            copy++
+                        }
+                        target.outputStream().use { it.write(data) }
+                        resultName = target.name
+                    }
+                }
+                resultName
+            } catch (_: Exception) {
+                ""
+            }
+            if (savedName.isNotBlank()) {
+                mainHandler.post { android.widget.Toast.makeText(context, "Saved $savedName to transfer folder", android.widget.Toast.LENGTH_SHORT).show() }
+            }
+        }
+    }
 
     @JvmStatic
     fun onRemoteClipboardText(text: String) {

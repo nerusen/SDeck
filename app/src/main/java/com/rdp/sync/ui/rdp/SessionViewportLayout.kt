@@ -47,6 +47,7 @@ internal fun SessionViewportLayout(
     onLogicalViewport: (IntSize) -> Unit,
     fullscreen: Boolean = false,
     hudDockState: HudDockState? = null,
+    keyboardViewportMode: String = "RESIZE",
     onLocalDesktopSize: (IntSize) -> Unit = {},
     header: @Composable () -> Unit,
     desktop: @Composable () -> Unit,
@@ -171,7 +172,8 @@ internal fun SessionViewportLayout(
             composeSafe.getBottom(this)
         )
         val animatedIme = composeIme.getBottom(this)
-        val ime = if (animatedIme > 0) animatedIme else insets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
+        val detectedIme = if (animatedIme > 0) animatedIme else insets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
+        val ime = if (keyboardViewportMode == "FIXED_SCROLLABLE") 0 else detectedIme
         val windowWidth = rootSize.width.takeIf { it > 0 } ?: (constraints.maxWidth + originX)
         val windowHeight = rootSize.height.takeIf { it > 0 } ?: (constraints.maxHeight + originY)
         val base = SessionViewportGeometry.calculate(
