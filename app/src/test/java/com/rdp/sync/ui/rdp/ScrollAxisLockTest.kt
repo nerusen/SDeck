@@ -4,6 +4,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ScrollAxisLockTest {
+    @Test fun locksAfterFourDpOfAccumulatedCentroidTravel() {
+        val lock = ScrollAxisLock(4f)
+
+        assertEquals(ScrollLockAxis.UNDECIDED, lock.observe(2f, 0f))
+        assertEquals(ScrollLockAxis.HORIZONTAL_X, lock.observe(2f, 0f))
+        assertEquals(4f, lock.initialDx, 0f)
+    }
+
     @Test fun waitsForSlopThenLocksVerticalHorizontalOrDiagonal() {
         val lock = ScrollAxisLock(10f)
 

@@ -64,7 +64,7 @@ data class AppSettings(
     val gatewayProfiles: List<GatewayProfile> = emptyList(),
     val twoFingerTapAction: String = "RIGHT_CLICK",
     val keyboardViewportMode: String = "RESIZE",
-    val twoFingerScrollSensitivity: Float = 2.0f,
+    val twoFingerScrollSensitivity: Float = 2.2f,
     val rightClickTriggerMode: String = "ON_HOLD",
     val rightClickHoldDelayMs: Int = 450,
     val lockViewportZoom: Boolean = true,
@@ -146,7 +146,7 @@ class AppSettingsStore(private val context: Context) {
             keyboardViewportMode = prefs[Keys.KEYBOARD_VIEWPORT_MODE]?.takeIf {
                 it == "FIXED_SCROLLABLE"
             } ?: "RESIZE",
-            twoFingerScrollSensitivity = (prefs[Keys.TWO_FINGER_SCROLL_SENSITIVITY] ?: 2.0f).coerceIn(0.5f, 4.0f),
+            twoFingerScrollSensitivity = (prefs[Keys.TWO_FINGER_SCROLL_SENSITIVITY] ?: 2.2f).coerceIn(0.5f, 4.0f),
             rightClickTriggerMode = prefs[Keys.RIGHT_CLICK_TRIGGER_MODE]?.takeIf {
                 it == "ON_RELEASE"
             } ?: "ON_HOLD",

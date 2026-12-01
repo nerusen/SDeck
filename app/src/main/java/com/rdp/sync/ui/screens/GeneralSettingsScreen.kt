@@ -158,7 +158,7 @@ fun GeneralSettingsScreen(onBack: () -> Unit) {
                             value = settings.twoFingerScrollSensitivity,
                             onValueChange = { scope.launch { store.updateTwoFingerScrollSensitivity(it) } },
                             valueRange = 0.5f..4.0f,
-                            steps = 6
+                            steps = 0
                         )
 
                         Text(stringResource(R.string.right_click_trigger), style = SDeckType.body.copy(color = c.textPrimary))
