@@ -89,6 +89,7 @@ object RdpConnector {
     external fun nativeCopyFrameDirtyArgb(buffer: IntArray, dirty: IntArray): Long
     external fun nativeCopyFrameToBitmap(bitmap: Bitmap, dirty: IntArray, forceFull: Boolean): Long
     external fun nativeSendPointerEvent(x: Int, y: Int, button: Int): Int
+    external fun nativeSendMouseMove(x: Int, y: Int, button: Int): Int
     external fun nativeSendWheelEvent(x: Int, y: Int, delta: Int): Int
     external fun nativeSendHWheelEvent(x: Int, y: Int, delta: Int): Int
     external fun nativeSendTouchEvent(pointerId: Int, eventType: Int, x: Int, y: Int): Int
@@ -362,6 +363,7 @@ object RdpConnector {
     fun isConnected(): Boolean = safeNative("isConnected", false) { nativeIsConnected() }
 
     fun sendPointerEvent(x: Int, y: Int, button: Int): Int = safeNative("sendPointerEvent", -1) { nativeSendPointerEvent(x, y, button) }
+    fun sendMouseMove(x: Int, y: Int, button: Int): Int = safeNative("sendMouseMove", -1) { nativeSendMouseMove(x, y, button) }
     fun sendMouseButton(x: Int, y: Int, button: Int, down: Boolean): Int = safeNative("sendMouseButton", -1) { nativeSendMouseButton(x, y, button, down) }
     fun sendWheelEvent(x: Int, y: Int, delta: Int): Int = safeNative("sendWheelEvent", -1) { nativeSendWheelEvent(x, y, delta) }
     fun sendHWheelEvent(x: Int, y: Int, delta: Int): Int = safeNative("sendHWheelEvent", -1) { nativeSendHWheelEvent(x, y, delta) }

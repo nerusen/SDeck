@@ -45,6 +45,26 @@ class RdpInputDispatcherTest {
         input.shutdownAndJoin()
     }
 
+    @Test fun mouseDragMovesKeepButtonStateAndCoalesceBetweenEdges() = runTest {
+        val events = mutableListOf<String>()
+        val input = RdpInputDispatcher(
+            touchSender = { _, _, _, _ -> true },
+            wheelSender = { _, _, _ -> 0 },
+            hwheelSender = { _, _, _ -> 0 },
+            pointerSender = { _, _, _ -> 0 },
+            mouseButtonSender = { _, _, _, down -> events.add("button:$down"); 0 },
+            workerDispatcher = StandardTestDispatcher(testScheduler),
+            mouseMoveSender = { x, y, button -> events.add("move:$x:$y:$button"); 0 }
+        )
+        input.enqueueMouseButton(1, 2, 1, true)
+        input.enqueueMouseMove(3, 4)
+        input.enqueueMouseMove(5, 6)
+        input.enqueueMouseButton(5, 6, 1, false)
+        runCurrent()
+        assertEquals(listOf("button:true", "move:5:6:1", "button:false"), events)
+        input.shutdownAndJoin()
+    }
+
     @Test fun shutdownReleasesHeldInputsAndRejectsOldSessionEvents() = runTest {
         val events = mutableListOf<String>()
         val input = RdpInputDispatcher({ id, type, _, _ -> events.add("touch:$id:$type"); true }, { _, _, _ -> 0 }, { _, _, _ -> 0 }, { _, _, b -> events.add("click:$b"); 0 }, { _, _, b, d -> events.add("button:$b:$d"); 0 }, { c, d -> events.add("key:$c:$d"); 0 }, workerDispatcher = StandardTestDispatcher(testScheduler))

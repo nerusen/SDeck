@@ -1350,7 +1350,8 @@ static BOOL execute_input(RdpSession* s, InputCommand command) {
     switch (command.kind) {
         case INPUT_MOVE:
             s->mouse_x = x; s->mouse_y = y;
-            return input->MouseEvent(input, PTR_FLAGS_MOVE, x, y);
+            return input->MouseEvent(input, PTR_FLAGS_MOVE |
+                (command.code ? button_flag(command.code) : 0), x, y);
         case INPUT_CLICK: {
             const UINT16 flag = button_flag(command.code);
             s->mouse_x = x; s->mouse_y = y;

@@ -29,11 +29,13 @@ class RdpInputDispatcher(
     private val keySender: (Int, Int) -> Int = { _, _ -> -1 },
     private val textSender: (String) -> Int = { -1 },
     workerDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val clockMillis: () -> Long = { System.nanoTime() / 1_000_000 }
+    private val clockMillis: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val mouseMoveSender: (Int, Int, Int) -> Int = { x, y, _ -> pointerSender(x, y, 0) }
 ) {
     private data class Contact(val x: Int, val y: Int)
     private sealed interface Packet {
         data class Motion(val id: Int?, val x: Int, val y: Int) : Packet
+        data class MouseMove(val x: Int, val y: Int, val button: Int) : Packet
         data class Touch(val id: Int, val type: Int, val x: Int, val y: Int) : Packet
         data class Direct(
             val id: Int,
@@ -126,6 +128,9 @@ class RdpInputDispatcher(
             if (packet is Packet.Motion && previous is Packet.Motion && packet.id == previous.id) {
                 queue.removeLast()
             }
+            if (packet is Packet.MouseMove && previous is Packet.MouseMove && packet.button == previous.button) {
+                queue.removeLast()
+            }
             if (packet is Packet.Direct && packet.type == 1 && previous is Packet.Direct && previous.type == 1 && packet.id == previous.id) queue.removeLast()
             if (packet is Packet.Fling && previous is Packet.Fling && packet.generation == previous.generation) {
                 queue.removeLast()
@@ -149,6 +154,10 @@ class RdpInputDispatcher(
             } else if (contacts.containsKey(packet.id)) {
                 contacts[packet.id] = Contact(packet.x, packet.y)
                 touchSender(packet.id, 1, packet.x, packet.y)
+            }
+            is Packet.MouseMove -> {
+                pointer = Contact(packet.x, packet.y)
+                mouseMoveSender(packet.x, packet.y, packet.button)
             }
             is Packet.Touch -> {
                 if (packet.type == 0) cancelFling()
@@ -212,6 +221,7 @@ class RdpInputDispatcher(
     }
 
     fun enqueuePointerMove(x: Int, y: Int) = offer(Packet.Motion(null, x, y))
+    fun enqueueMouseMove(x: Int, y: Int, button: Int = 1) = offer(Packet.MouseMove(x, y, button))
     fun enqueuePointerClick(x: Int, y: Int, button: Int) = offer(Packet.Action {
         cancelFling()
         pointer = Contact(x, y)

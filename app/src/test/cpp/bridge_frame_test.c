@@ -26,9 +26,12 @@ BOOL freerdp_channels_check_fds(rdpChannels* channels, freerdp* instance) {
     (void)channels; (void)instance; ++channel_flushes; return TRUE;
 }
 static UINT16 last_mouse_flags;
+static UINT16 first_mouse_flags;
 static size_t mouse_events;
 static BOOL mouse_event(rdpInput* input, UINT16 flags, UINT16 x, UINT16 y) {
-    (void)input; (void)x; (void)y; last_mouse_flags = flags; ++mouse_events; return TRUE;
+    (void)input; (void)x; (void)y;
+    if (mouse_events == 0) first_mouse_flags = flags;
+    last_mouse_flags = flags; ++mouse_events; return TRUE;
 }
 static UINT32 last_touch_flags;
 static size_t touch_events;
@@ -324,6 +327,9 @@ int main(void) {
     assert(!session.held_keys[1][0x1d] && !session.held_buttons[0] && !session.held_touches[0]);
     assert(seen_flags[5] == (KBD_FLAGS_EXTENDED | KBD_FLAGS_RELEASE) && seen_codes[5] == 0x1d);
     assert(mouse_events == 2 && last_mouse_flags == PTR_FLAGS_BUTTON1);
+    assert(first_mouse_flags == (PTR_FLAGS_BUTTON1 | PTR_FLAGS_DOWN));
+    assert(execute_input(&session, (InputCommand){INPUT_MOVE, 120, 60, 1, 0}));
+    assert(last_mouse_flags == (PTR_FLAGS_MOVE | PTR_FLAGS_BUTTON1));
     assert(touch_events == 2 && last_touch_flags == (RDPINPUT_CONTACT_FLAG_UP | RDPINPUT_CONTACT_FLAG_CANCELED));
     assert(channel_flushes == 1);
     rdpAutoDetect autodetect = {0}; autodetect.context = &context.common.context;

@@ -30,12 +30,11 @@ import com.rdp.sync.network.RdpConnector
 import com.rdp.sync.network.RdpInputDispatcher
 import kotlin.math.abs
 import kotlin.math.hypot
-import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * 120Hz LTPO-ready desktop surface with zero-latency vector cursor, ballistic sub-pixel
- * trackpad acceleration, double-tap-and-drag, density-normalized two-finger scroll/right-click,
+ * 120Hz LTPO-ready desktop surface with a virtual cursor, native touch gestures,
+ * double-tap-and-drag, density-normalized two-finger scroll/right-click,
  * and full Chinese IME composition.
  */
 @SuppressLint("ViewConstructor")
@@ -119,34 +118,30 @@ class RdpDesktopView(
     private var pendingFrame = false
     private var lastOutboundFrameNanos = 0L
     private var pendingPointerMove: ViewportTransform.Point? = null
+    private var pendingPointerButton = 0
     private var pendingHorizontalWheel = 0
     private var pendingVerticalWheel = 0
     private var pendingHorizontalWheelTarget = ViewportTransform.Point(0f, 0f)
     private var pendingVerticalWheelTarget = ViewportTransform.Point(0f, 0f)
     private var frameFling: InertialScroll? = null
-    private var lastFlingFrameNanos = 0L
+    private var flingRunnable: Runnable? = null
+    private var lastFlingTimeMs = 0L
     private var running = false
     private var pointerMode = false
     private var isSoftKeyboardVisible = false
     private var cursorX = 0f
     private var cursorY = 0f
     private var lastLocalPointerMotionNanos = Long.MIN_VALUE
-    private var lastMoveEventMs = 0L
     private var rippleX = 0f
     private var rippleY = 0f
     private var rippleStartNanos = 0L
 
     private var primaryId = -1
-    private var multiGesture = false
-    private var twoFingerTapCandidate = false
+    private val trackpadSensitivity = 1f
     private var twoFingerDownTime = 0L
-    private var twoFingerFirstUpTime = Long.MIN_VALUE
-    private var twoFingerStartCenterX = 0f
-    private var twoFingerStartCenterY = 0f
-    private var twoFingerRemainingId = -1
-    private var twoFingerRemainingStartX = 0f
-    private var twoFingerRemainingStartY = 0f
+    private var twoFingerMoved = false
     private var twoFingerPinching = false
+    private var keyboardManualPan = false
     private var scrollVelocityX = 0f
     private var scrollVelocityY = 0f
     private var scrollRemainderX = 0f
@@ -156,37 +151,37 @@ class RdpDesktopView(
     private var lastY = 0f
     private var downX = 0f
     private var downY = 0f
-    private var downTime = 0L
     private var lastPointerTapUpTime = Long.MIN_VALUE
     private var lastPointerTapX = 0f
     private var lastPointerTapY = 0f
-    private var moved = false
     private var mouseDragging = false
     private enum class MouseDragMode { NONE, SELECT, FREE_LEFT_BUTTON_DRAG }
     private var mouseDragMode = MouseDragMode.NONE
     private var primaryDownTarget = ViewportTransform.Point(0f, 0f)
-    private var keyboardManualPan = false
     private var fixedKeyboardViewport = false
     private var imeHeightPx = 0
     private var cursorFollowPaused = false
     private var mouseButtons = 0
     private val unicodeKeys = mutableSetOf<Int>()
     private var deadAccent = 0
-    private var previousSpan = 0f
-    private var twoFingerInitialSpan = 0f
-    private var previousCenterX = 0f
-    private var previousCenterY = 0f
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-    private val scrollAxisLock = ScrollAxisLock(4f * density)
+    private val scrollAxisLock = ScrollAxisLock(6f * density)
     private var twoFingerScrollSensitivity = 2.2f
     private var rightClickTriggerMode = "ON_HOLD"
     private var rightClickHoldDelayMs = 450
     private var zoomLocked = true
-    private val gestureHandler = Handler(Looper.getMainLooper())
-    private var rightClickConsumed = false
-    private var rightClickArmed = false
-    private var rightClickRunnable: Runnable? = null
-    private var precisionHoldRunnable: Runnable? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var holdTimerRunnable: Runnable? = null
+    private var pendingSingleClickRunnable: Runnable? = null
+    private var doubleTapHoldRunnable: Runnable? = null
+    private var isHoldArmed = false
+    private var secondTapDownTime = 0L
+    private var initialMidX = 0f
+    private var initialMidY = 0f
+    private var lastMidX = 0f
+    private var lastMidY = 0f
+    private var initialSpan = 0f
+    private var lastSpan = 0f
     private var threeFingerDownTime = 0L
     private var threeFingerStartY = 0f
     private var threeFingerTriggered = false
@@ -194,18 +189,16 @@ class RdpDesktopView(
 
     private enum class GesturePhase {
         IDLE,
-        PENDING_SINGLE_FINGER,
-        TRACKPAD_CURSOR_MOVE,
+        PENDING_SINGLE,
+        TRACKPAD_MOVE,
         DIRECT_TOUCH_DRAG,
         SELECT_DRAG,
-        PENDING_SECOND_TAP,
-        PENDING_DOUBLE_TAP_HOLD,
-        FREE_LEFT_BUTTON_DRAG,
+        HOLD_ARMED,
+        PENDING_DOUBLE_TAP,
+        FREE_LEFT_DRAG,
         TWO_FINGER_ACTIVE,
-        TWO_FINGER_SCROLL,
-        TWO_FINGER_PINCH_ZOOM,
         THREE_FINGER_SWIPE,
-        CONSUMED_WAIT_ALL_UP
+        CONSUMED_UNTIL_ALL_UP
     }
     private var gesturePhase = GesturePhase.IDLE
 
@@ -385,7 +378,6 @@ class RdpDesktopView(
 
     override fun doFrame(frameTimeNanos: Long) {
         if (!running) return
-        stepFrameFling(frameTimeNanos)
         if (lastOutboundFrameNanos == 0L || frameTimeNanos - lastOutboundFrameNanos >= 16_000_000L) {
             flushPendingOutboundInput()
             lastOutboundFrameNanos = frameTimeNanos
@@ -506,34 +498,33 @@ class RdpDesktopView(
         invalidate()
     }
 
-    private fun ballisticGain(dxPx: Float, dyPx: Float, dtMs: Long): Float {
-        val speedDpPerMs = (hypot(dxPx, dyPx) / density) / dtMs.coerceAtLeast(4L).toFloat()
-        return when {
-            speedDpPerMs < 0.35f -> 0.88f
-            speedDpPerMs < 1.80f -> 0.88f + (speedDpPerMs - 0.35f) * 0.72f
-            else -> min(2.35f, 1.92f + (speedDpPerMs - 1.80f) * 0.25f)
-        }
-    }
-
-    private fun resolveTargetDesktopPoint(touchX: Float, touchY: Float): ViewportTransform.Point {
-        val point = if (pointerMode || mouseDragMode == MouseDragMode.FREE_LEFT_BUTTON_DRAG) {
-            ViewportTransform.Point(cursorX, cursorY)
+    private fun resolveTargetDesktopPoint(touchX: Float, touchY: Float): Pair<Int, Int> {
+        val width = viewport.remoteWidth.coerceAtLeast(1)
+        val height = viewport.remoteHeight.coerceAtLeast(1)
+        val point = if (pointerMode) {
+            ViewportTransform.Point(cursorX.roundToInt().toFloat(), cursorY.roundToInt().toFloat())
         } else {
             viewport.toRemote(touchX, touchY, clamp = true) ?: ViewportTransform.Point(cursorX, cursorY)
         }
+        val x = point.x.roundToInt().coerceIn(0, width - 1)
+        val y = point.y.roundToInt().coerceIn(0, height - 1)
         if (!pointerMode) {
-            cursorX = point.x
-            cursorY = point.y
+            cursorX = x.toFloat()
+            cursorY = y.toFloat()
             cursorFollowPaused = false
             lastLocalPointerMotionNanos = System.nanoTime()
             postInvalidateOnAnimation()
         }
-        return point
+        return x to y
     }
 
-    private fun queuePointerMove(target: ViewportTransform.Point) {
+    private fun desktopPoint(point: Pair<Int, Int>) =
+        ViewportTransform.Point(point.first.toFloat(), point.second.toFloat())
+
+    private fun queuePointerMove(target: ViewportTransform.Point, button: Int = 0) {
         cancelFrameFling()
         pendingPointerMove = target
+        pendingPointerButton = button
         lastLocalPointerMotionNanos = System.nanoTime()
         postInvalidateOnAnimation()
     }
@@ -556,7 +547,12 @@ class RdpDesktopView(
     private fun flushPendingOutboundInput() {
         pendingPointerMove?.let { target ->
             pendingPointerMove = null
-            input.enqueuePointerMove(target.x.toInt(), target.y.toInt())
+            if (pendingPointerButton == 0) {
+                input.enqueuePointerMove(target.x.roundToInt(), target.y.roundToInt())
+            } else {
+                input.enqueueMouseMove(target.x.roundToInt(), target.y.roundToInt(), pendingPointerButton)
+            }
+            pendingPointerButton = 0
         }
         if (pendingHorizontalWheel != 0) {
             val delta = pendingHorizontalWheel
@@ -574,49 +570,50 @@ class RdpDesktopView(
 
     private fun startFrameFling() {
         if (abs(scrollVelocityX) < 60f && abs(scrollVelocityY) < 60f) return
+        cancelFrameFling()
         frameFling = InertialScroll(scrollVelocityX, scrollVelocityY)
-        lastFlingFrameNanos = 0L
-        postInvalidateOnAnimation()
-    }
-
-    private fun stepFrameFling(frameTimeNanos: Long) {
-        val fling = frameFling ?: return
-        if (lastFlingFrameNanos == 0L) {
-            lastFlingFrameNanos = frameTimeNanos
-            return
+        lastFlingTimeMs = android.os.SystemClock.uptimeMillis()
+        val runnable = object : Runnable {
+            override fun run() {
+                val activeFling = frameFling ?: return
+                val now = android.os.SystemClock.uptimeMillis()
+                val step = activeFling.step(now - lastFlingTimeMs)
+                lastFlingTimeMs = now
+                if (step.x != 0) input.enqueueHWheel(cursorX.roundToInt(), cursorY.roundToInt(), step.x)
+                if (step.y != 0) input.enqueueWheel(cursorX.roundToInt(), cursorY.roundToInt(), step.y)
+                if (step.active) {
+                    mainHandler.postDelayed(this, 16L)
+                } else {
+                    frameFling = null
+                    flingRunnable = null
+                }
+            }
         }
-        val elapsedMillis = ((frameTimeNanos - lastFlingFrameNanos) / 1_000_000L).coerceAtLeast(1L)
-        lastFlingFrameNanos = frameTimeNanos
-        val step = fling.step(elapsedMillis)
-        queueWheel(true, cursorX.toInt(), cursorY.toInt(), step.x)
-        queueWheel(false, cursorX.toInt(), cursorY.toInt(), step.y)
-        if (!step.active) {
-            frameFling = null
-            lastFlingFrameNanos = 0L
-        }
+        flingRunnable = runnable
+        mainHandler.postDelayed(runnable, 16L)
     }
 
     private fun cancelFrameFling() {
+        flingRunnable?.let(mainHandler::removeCallbacks)
+        flingRunnable = null
         frameFling = null
-        lastFlingFrameNanos = 0L
-    }
-
-    private fun enqueuePointerClick(target: ViewportTransform.Point, button: Int) {
-        flushPendingOutboundInput()
-        input.enqueuePointerClick(target.x.toInt(), target.y.toInt(), button)
+        lastFlingTimeMs = 0L
     }
 
     private fun movePointerDrag(x: Float, y: Float) {
-        cursorX = (cursorX + (x - lastX) / viewport.scale)
-            .coerceIn(0f, (viewport.remoteWidth - 1).toFloat())
-        cursorY = (cursorY + (y - lastY) / viewport.scale)
-            .coerceIn(0f, (viewport.remoteHeight - 1).toFloat())
+        val target = if (pointerMode || mouseDragMode != MouseDragMode.NONE) {
+            cursorX = (cursorX + (x - lastX) * trackpadSensitivity / viewport.scale)
+                .coerceIn(0f, (viewport.remoteWidth - 1).toFloat())
+            cursorY = (cursorY + (y - lastY) * trackpadSensitivity / viewport.scale)
+                .coerceIn(0f, (viewport.remoteHeight - 1).toFloat())
+            ViewportTransform.Point(cursorX.roundToInt().toFloat(), cursorY.roundToInt().toFloat())
+        } else {
+            desktopPoint(resolveTargetDesktopPoint(x, y))
+        }
+        lastInputTarget = target
+        queuePointerMove(target, button = 1)
         lastX = x
         lastY = y
-        cursorFollowPaused = false
-        val target = resolveTargetDesktopPoint(x, y)
-        lastInputTarget = target
-        queuePointerMove(target)
     }
 
     private fun pressLeftMouseDown(target: ViewportTransform.Point) {
@@ -625,15 +622,6 @@ class RdpDesktopView(
             isLeftMouseDown = true
             lastInputTarget = target
             input.enqueueMouseButton(target.x.toInt(), target.y.toInt(), 1, true)
-        }
-    }
-
-    private fun releaseLeftMouseUp(target: ViewportTransform.Point) {
-        if (isLeftMouseDown) {
-            lastInputTarget = target
-            flushPendingOutboundInput()
-            isLeftMouseDown = false
-            input.enqueueMouseButton(target.x.toInt(), target.y.toInt(), 1, false)
         }
     }
 
@@ -646,10 +634,59 @@ class RdpDesktopView(
         }
     }
 
+    private fun fireMouseClick(target: ViewportTransform.Point, button: Int) {
+        flushPendingOutboundInput()
+        lastInputTarget = target
+        input.enqueueMouseButton(target.x.roundToInt(), target.y.roundToInt(), button, true)
+        input.enqueueMouseButton(target.x.roundToInt(), target.y.roundToInt(), button, false)
+    }
+
+    private fun cancelHoldTimer() {
+        holdTimerRunnable?.let(mainHandler::removeCallbacks)
+        holdTimerRunnable = null
+    }
+
+    private fun cancelDoubleTapHoldTimer() {
+        doubleTapHoldRunnable?.let(mainHandler::removeCallbacks)
+        doubleTapHoldRunnable = null
+    }
+
+    private fun cancelPendingSingleClick() {
+        pendingSingleClickRunnable?.let(mainHandler::removeCallbacks)
+        pendingSingleClickRunnable = null
+    }
+
+    private fun fireSingleClickLater(screenX: Float, screenY: Float) {
+        val target = desktopPoint(resolveTargetDesktopPoint(screenX, screenY))
+        lateinit var click: Runnable
+        click = Runnable {
+            if (pendingSingleClickRunnable === click) pendingSingleClickRunnable = null
+            fireMouseClick(target, 1)
+            val screen = viewport.toScreen(target.x, target.y)
+            triggerTapRipple(screen.x, screen.y)
+            performClick()
+            lastPointerTapUpTime = Long.MIN_VALUE
+        }
+        pendingSingleClickRunnable = click
+        mainHandler.postDelayed(click, 230L)
+    }
+
+    private fun fireDoubleClick(screenX: Float, screenY: Float) {
+        val target = desktopPoint(resolveTargetDesktopPoint(screenX, screenY))
+        fireMouseClick(target, 1)
+        mainHandler.postDelayed({ fireMouseClick(target, 1) }, 35L)
+        val screen = viewport.toScreen(target.x, target.y)
+        triggerTapRipple(screen.x, screen.y)
+        performClick()
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         framePacer.notifyUserInteraction(System.nanoTime(), panelMaxFps)
         if (event.isFromSource(InputDevice.SOURCE_MOUSE)) return handleMouse(event)
-        if (bitmap == null) return true
+        if (bitmap == null) {
+            if (gesturePhase != GesturePhase.IDLE) cancelGesture()
+            return true
+        }
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -659,447 +696,319 @@ class RdpDesktopView(
                 parent?.requestDisallowInterceptTouchEvent(true)
                 primaryId = event.getPointerId(0)
                 downX = event.x; downY = event.y; lastX = event.x; lastY = event.y
-                downTime = event.eventTime; lastMoveEventMs = event.eventTime
-                moved = false; multiGesture = false; mouseDragging = false
+                mouseDragging = false
                 mouseDragMode = MouseDragMode.NONE
-                keyboardManualPan = false
-                rightClickConsumed = false
-                rightClickArmed = false
-                rightClickRunnable?.let(gestureHandler::removeCallbacks)
-                precisionHoldRunnable?.let(gestureHandler::removeCallbacks)
-                precisionHoldRunnable = null
-                val secondTapRadius = (28f * density).coerceAtLeast(touchSlop * 2f)
-                if (gesturePhase == GesturePhase.PENDING_SECOND_TAP &&
-                    event.eventTime - lastPointerTapUpTime in 1L..240L &&
-                    hypot(event.x - lastPointerTapX, event.y - lastPointerTapY) <= secondTapRadius) {
-                    gesturePhase = GesturePhase.PENDING_DOUBLE_TAP_HOLD
-                    precisionHoldRunnable = Runnable {
-                        if (gesturePhase == GesturePhase.PENDING_DOUBLE_TAP_HOLD) {
-                            gesturePhase = GesturePhase.FREE_LEFT_BUTTON_DRAG
-                            val target = resolveTargetDesktopPoint(lastPointerTapX, lastPointerTapY)
+                cancelHoldTimer()
+                cancelDoubleTapHoldTimer()
+                isHoldArmed = false
+                val secondTapRadius = 32f * density
+                val now = android.os.SystemClock.uptimeMillis()
+                if (lastPointerTapUpTime != Long.MIN_VALUE &&
+                    now - lastPointerTapUpTime in 0L..250L &&
+                    hypot(event.x - lastPointerTapX, event.y - lastPointerTapY) <= secondTapRadius
+                ) {
+                    cancelPendingSingleClick()
+                    lastPointerTapUpTime = Long.MIN_VALUE
+                    secondTapDownTime = now
+                    gesturePhase = GesturePhase.PENDING_DOUBLE_TAP
+                    val secondX = event.x
+                    val secondY = event.y
+                    doubleTapHoldRunnable = Runnable {
+                        if (gesturePhase == GesturePhase.PENDING_DOUBLE_TAP) {
+                            gesturePhase = GesturePhase.FREE_LEFT_DRAG
+                            val target = desktopPoint(resolveTargetDesktopPoint(secondX, secondY))
                             primaryDownTarget = target
+                            lastInputTarget = target
                             pressLeftMouseDown(target)
                             mouseDragMode = MouseDragMode.FREE_LEFT_BUTTON_DRAG
                             mouseDragging = true
                             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                             invalidate()
                         }
-                    }.also { gestureHandler.postDelayed(it, 150L) }
+                    }.also { mainHandler.postDelayed(it, 160L) }
                 } else {
-                    gesturePhase = GesturePhase.PENDING_SINGLE_FINGER
-                }
-                rightClickRunnable = Runnable {
-                    if (gesturePhase == GesturePhase.PENDING_SINGLE_FINGER && !moved && !rightClickConsumed) {
-                        if (rightClickTriggerMode == "ON_HOLD") {
-                            rightClickConsumed = true
-                            val target = resolveTargetDesktopPoint(downX, downY)
-                            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                            enqueuePointerClick(target, 2)
-                            gesturePhase = GesturePhase.CONSUMED_WAIT_ALL_UP
-                        } else {
-                            rightClickArmed = true
+                    lastPointerTapUpTime = Long.MIN_VALUE
+                    gesturePhase = GesturePhase.PENDING_SINGLE
+                    holdTimerRunnable = Runnable {
+                        if (gesturePhase == GesturePhase.PENDING_SINGLE &&
+                            hypot(lastX - downX, lastY - downY) < 10f * density
+                        ) {
+                            if (rightClickTriggerMode == "ON_HOLD") {
+                                val target = desktopPoint(resolveTargetDesktopPoint(downX, downY))
+                                fireMouseClick(target, 2)
+                                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                gesturePhase = GesturePhase.CONSUMED_UNTIL_ALL_UP
+                            } else {
+                                isHoldArmed = true
+                                gesturePhase = GesturePhase.HOLD_ARMED
+                                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            }
                         }
-                    }
-                }.also { gestureHandler.postDelayed(it, rightClickHoldDelayMs.toLong()) }
-                twoFingerTapCandidate = false; twoFingerPinching = false
-                twoFingerFirstUpTime = Long.MIN_VALUE
-                twoFingerRemainingId = -1
+                    }.also { mainHandler.postDelayed(it, rightClickHoldDelayMs.toLong()) }
+                }
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
-                val fingerArrivalElapsed = event.eventTime - downTime
                 if (event.pointerCount == 2) {
-                    val previousPhase = gesturePhase
-                    val primaryIndex = event.findPointerIndex(primaryId).takeIf { it >= 0 } ?: 0
-                    // This only classifies a two-finger tap; it never gates promotion to scrolling.
-                    val eligibleForTwoFingerTap = previousPhase == GesturePhase.PENDING_SINGLE_FINGER &&
-                        !rightClickArmed &&
-                        fingerArrivalElapsed in 0L..220L &&
-                        hypot(event.getX(primaryIndex) - downX, event.getY(primaryIndex) - downY) < 12f * density
                     flushPendingOutboundInput()
-                    rightClickRunnable?.let(gestureHandler::removeCallbacks)
-                    rightClickRunnable = null
-                    precisionHoldRunnable?.let(gestureHandler::removeCallbacks)
-                    precisionHoldRunnable = null
-                    rightClickConsumed = true
-                    rightClickArmed = false
+                    cancelHoldTimer()
+                    cancelDoubleTapHoldTimer()
+                    cancelPendingSingleClick()
+                    isHoldArmed = false
                     lastPointerTapUpTime = Long.MIN_VALUE
                     releaseLeftMouseDown()
                     gesturePhase = GesturePhase.TWO_FINGER_ACTIVE
-                    twoFingerTapCandidate = eligibleForTwoFingerTap
+                    twoFingerMoved = false
                     twoFingerPinching = false
-                    twoFingerDownTime = event.eventTime
-                    twoFingerFirstUpTime = Long.MIN_VALUE
-                    twoFingerRemainingId = -1
+                    twoFingerDownTime = android.os.SystemClock.uptimeMillis()
+                    keyboardManualPan = false
                     scrollAxisLock.reset()
                     scrollVelocityX = 0f
                     scrollVelocityY = 0f
-                    lastScrollEventTime = event.eventTime
-                    updateMultiOrigin(event)
-                    twoFingerStartCenterX = previousCenterX
-                    twoFingerStartCenterY = previousCenterY
-                    twoFingerInitialSpan = previousSpan
+                    lastScrollEventTime = twoFingerDownTime
+                    initialMidX = (event.getX(0) + event.getX(1)) * 0.5f
+                    initialMidY = (event.getY(0) + event.getY(1)) * 0.5f
+                    lastMidX = initialMidX
+                    lastMidY = initialMidY
+                    initialSpan = hypot(event.getX(0) - event.getX(1), event.getY(0) - event.getY(1))
+                    lastSpan = initialSpan
                     scrollRemainderX = 0f
                     scrollRemainderY = 0f
                 }
-                if (event.pointerCount == 3 && fingerArrivalElapsed <= 150L) {
+                if (event.pointerCount == 3) {
+                    cancelHoldTimer()
+                    cancelDoubleTapHoldTimer()
+                    cancelPendingSingleClick()
+                    releaseLeftMouseDown()
                     gesturePhase = GesturePhase.THREE_FINGER_SWIPE
-                    threeFingerDownTime = event.eventTime
+                    threeFingerDownTime = android.os.SystemClock.uptimeMillis()
                     threeFingerStartY = (event.getY(0) + event.getY(1) + event.getY(2)) / 3f
                     threeFingerTriggered = false
-                    releaseLeftMouseDown()
                 }
-                multiGesture = true
             }
             MotionEvent.ACTION_MOVE -> {
-                if (gesturePhase == GesturePhase.PENDING_SINGLE_FINGER) {
-                    val dx = event.getX(0) - downX
-                    val dy = event.getY(0) - downY
-                    if (hypot(dx, dy) > touchSlop) {
-                        rightClickRunnable?.let(gestureHandler::removeCallbacks)
-                        val heldForDrag = event.eventTime - downTime >= 320L
-                        if ((rightClickArmed && rightClickTriggerMode == "ON_RELEASE") || heldForDrag) {
-                            // Hold-then-drag: hold armed, now moved -> select drag
-                            gesturePhase = GesturePhase.SELECT_DRAG
-                            rightClickArmed = false
-                            val target = resolveTargetDesktopPoint(downX, downY)
-                            primaryDownTarget = target
-                            mouseDragMode = MouseDragMode.SELECT
-                            mouseDragging = true
-                            pressLeftMouseDown(target)
-                            moved = true
-                        } else if (pointerMode) {
-                            gesturePhase = GesturePhase.TRACKPAD_CURSOR_MOVE
-                            moved = true
-                        } else {
-                            gesturePhase = GesturePhase.DIRECT_TOUCH_DRAG
-                            val target = resolveTargetDesktopPoint(downX, downY)
-                            primaryDownTarget = target
-                            pressLeftMouseDown(target)
-                            moved = true
-                        }
-                    }
-                } else if (gesturePhase == GesturePhase.PENDING_DOUBLE_TAP_HOLD) {
-                    val fingerDx = event.getX(0) - downX
-                    val fingerDy = event.getY(0) - downY
-                    if ((event.eventTime - downTime >= 150L ||
-                            (event.eventTime - downTime >= 110L && hypot(fingerDx, fingerDy) > touchSlop))) {
-                        gesturePhase = GesturePhase.FREE_LEFT_BUTTON_DRAG
-                        precisionHoldRunnable?.let(gestureHandler::removeCallbacks)
-                        precisionHoldRunnable = null
-                        val target = resolveTargetDesktopPoint(lastPointerTapX, lastPointerTapY)
+                val index = event.findPointerIndex(primaryId).takeIf { it >= 0 } ?: 0
+                val x = event.getX(index)
+                val y = event.getY(index)
+                val now = android.os.SystemClock.uptimeMillis()
+                if (gesturePhase == GesturePhase.PENDING_SINGLE &&
+                    hypot(x - downX, y - downY) > touchSlop
+                ) {
+                    cancelHoldTimer()
+                    lastPointerTapUpTime = Long.MIN_VALUE
+                    gesturePhase = if (pointerMode) GesturePhase.TRACKPAD_MOVE else GesturePhase.DIRECT_TOUCH_DRAG
+                    if (gesturePhase == GesturePhase.DIRECT_TOUCH_DRAG) {
+                        val target = desktopPoint(resolveTargetDesktopPoint(downX, downY))
                         primaryDownTarget = target
-                        pressLeftMouseDown(target)
-                        mouseDragMode = MouseDragMode.FREE_LEFT_BUTTON_DRAG
+                        lastInputTarget = target
                         mouseDragging = true
-                        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        pressLeftMouseDown(target)
                     }
+                } else if (gesturePhase == GesturePhase.HOLD_ARMED && isHoldArmed &&
+                    hypot(x - downX, y - downY) > touchSlop
+                ) {
+                    isHoldArmed = false
+                    gesturePhase = GesturePhase.SELECT_DRAG
+                    val target = desktopPoint(resolveTargetDesktopPoint(downX, downY))
+                    primaryDownTarget = target
+                    lastInputTarget = target
+                    mouseDragMode = MouseDragMode.SELECT
+                    mouseDragging = true
+                    pressLeftMouseDown(target)
+                } else if (gesturePhase == GesturePhase.PENDING_DOUBLE_TAP &&
+                    hypot(x - downX, y - downY) > touchSlop
+                ) {
+                    cancelDoubleTapHoldTimer()
+                    gesturePhase = GesturePhase.FREE_LEFT_DRAG
+                    val target = desktopPoint(resolveTargetDesktopPoint(downX, downY))
+                    primaryDownTarget = target
+                    lastInputTarget = target
+                    mouseDragMode = MouseDragMode.FREE_LEFT_BUTTON_DRAG
+                    mouseDragging = true
+                    pressLeftMouseDown(target)
                 }
 
-                if (gesturePhase == GesturePhase.TRACKPAD_CURSOR_MOVE) {
-                    val index = event.findPointerIndex(primaryId)
-                    if (index >= 0) {
-                        val x = event.getX(index); val y = event.getY(index)
-                        for (h in 0 until event.historySize) {
-                            val hx = event.getHistoricalX(index, h); val hy = event.getHistoricalY(index, h)
-                            val ht = event.getHistoricalEventTime(h)
-                            val gain = ballisticGain(hx - lastX, hy - lastY, ht - lastMoveEventMs)
-                            cursorX = (cursorX + (hx - lastX) * gain / viewport.scale).coerceIn(0f, (viewport.remoteWidth - 1).toFloat())
-                            cursorY = (cursorY + (hy - lastY) * gain / viewport.scale).coerceIn(0f, (viewport.remoteHeight - 1).toFloat())
-                            lastX = hx; lastY = hy; lastMoveEventMs = ht
-                        }
-                        val gain = ballisticGain(x - lastX, y - lastY, event.eventTime - lastMoveEventMs)
-                        cursorX = (cursorX + (x - lastX) * gain / viewport.scale).coerceIn(0f, (viewport.remoteWidth - 1).toFloat())
-                        cursorY = (cursorY + (y - lastY) * gain / viewport.scale).coerceIn(0f, (viewport.remoteHeight - 1).toFloat())
-                        val target = resolveTargetDesktopPoint(x, y)
-                        lastInputTarget = target
-                        queuePointerMove(target)
-                        lastX = x; lastY = y; lastMoveEventMs = event.eventTime
-                    }
-                } else if (gesturePhase == GesturePhase.DIRECT_TOUCH_DRAG) {
-                    movePointerDrag(event.getX(0), event.getY(0))
-                } else if (gesturePhase == GesturePhase.SELECT_DRAG || gesturePhase == GesturePhase.FREE_LEFT_BUTTON_DRAG) {
-                    val index = event.findPointerIndex(primaryId).takeIf { it >= 0 } ?: 0
-                    movePointerDrag(event.getX(index), event.getY(index))
-                } else if (gesturePhase == GesturePhase.TWO_FINGER_ACTIVE &&
-                    twoFingerTapCandidate && twoFingerRemainingId >= 0 && event.pointerCount == 1) {
-                    val index = event.findPointerIndex(twoFingerRemainingId)
-                    if (index >= 0 && hypot(
-                            event.getX(index) - twoFingerRemainingStartX,
-                            event.getY(index) - twoFingerRemainingStartY
-                        ) >= 12f * density) {
-                        twoFingerTapCandidate = false
-                    }
-                } else if (gesturePhase == GesturePhase.THREE_FINGER_SWIPE) {
-                    if (event.pointerCount == 3) {
-                        val elapsed = event.eventTime - threeFingerDownTime
-                        val centerY = (event.getY(0) + event.getY(1) + event.getY(2)) / 3f
-                        val downDistance = centerY - threeFingerStartY
-                        if (!threeFingerTriggered && elapsed in 1L..400L && downDistance >= 48f * density) {
-                            threeFingerTriggered = true
-                            input.enqueueShortcut(0xE05B, 0xE037)
-                            gesturePhase = GesturePhase.CONSUMED_WAIT_ALL_UP
-                        }
-                    }
-                } else if (event.pointerCount >= 2 &&
-                    (gesturePhase == GesturePhase.TWO_FINGER_ACTIVE ||
-                        gesturePhase == GesturePhase.TWO_FINGER_SCROLL ||
-                        gesturePhase == GesturePhase.TWO_FINGER_PINCH_ZOOM)) {
-                        val centerX = (event.getX(0) + event.getX(1)) / 2f
-                        val centerY = (event.getY(0) + event.getY(1)) / 2f
-                        val span = hypot(event.getX(0) - event.getX(1), event.getY(0) - event.getY(1))
-                        val dCenterX = centerX - previousCenterX
-                        val dCenterY = centerY - previousCenterY
-                        val centroidTravel = hypot(
-                            centerX - twoFingerStartCenterX,
-                            centerY - twoFingerStartCenterY
-                        )
-                        val spanTravel = abs(span - twoFingerInitialSpan)
-                        if (centroidTravel >= 4f * density) {
-                            twoFingerTapCandidate = false
-                        }
-                        var scrollJustActivated = false
-                        if (gesturePhase == GesturePhase.TWO_FINGER_ACTIVE) {
-                            if (!zoomLocked && spanTravel >= 14f * density &&
-                                spanTravel > centroidTravel * 1.05f) {
-                                gesturePhase = GesturePhase.TWO_FINGER_PINCH_ZOOM
-                            } else {
-                                if (scrollAxisLock.observe(dCenterX, dCenterY) != ScrollLockAxis.UNDECIDED) {
-                                    gesturePhase = GesturePhase.TWO_FINGER_SCROLL
-                                    scrollJustActivated = true
-                                }
-                            }
-                            if (gesturePhase != GesturePhase.TWO_FINGER_ACTIVE) {
-                                twoFingerTapCandidate = false
-                            }
-                        }
-                        if (gesturePhase == GesturePhase.TWO_FINGER_PINCH_ZOOM) {
-                            twoFingerPinching = true
-                            val factor = if (previousSpan > touchSlop) span / previousSpan else 1f
-                            viewport.transform(factor, dCenterX, dCenterY, previousCenterX, previousCenterY)
-                        } else if (gesturePhase == GesturePhase.TWO_FINGER_SCROLL) {
-                            val axis = scrollAxisLock.axis
-                            val dx = if (scrollJustActivated) scrollAxisLock.initialDx else dCenterX
-                            val dy = if (scrollJustActivated) scrollAxisLock.initialDy else dCenterY
-                            if (axis != ScrollLockAxis.VERTICAL_Y) {
-                                scrollRemainderX += -dx * pointerTwoFingerWheelScale * twoFingerScrollSensitivity
-                                val wheel = scrollRemainderX.roundToInt()
-                                scrollRemainderX -= wheel
-                                queueWheel(true, cursorX.toInt(), cursorY.toInt(), wheel)
-                            }
-                            if (axis != ScrollLockAxis.HORIZONTAL_X) {
-                                if (fixedKeyboardViewport && imeHeightPx > 0) {
-                                    keyboardManualPan = true
-                                    cursorFollowPaused = true
-                                    viewport.setPanY(viewport.panY + dy, -keyboardMaxPanUp(), 0f)
-                                } else {
-                                    scrollRemainderY += dy * pointerTwoFingerWheelScale * twoFingerScrollSensitivity
-                                    val wheel = scrollRemainderY.roundToInt()
-                                    scrollRemainderY -= wheel
-                                    queueWheel(false, cursorX.toInt(), cursorY.toInt(), wheel)
-                                }
-                            }
-                            val now = event.eventTime
-                            val elapsed = now - lastScrollEventTime
-                            if (elapsed > 80L) {
-                                scrollVelocityX = 0f
-                                scrollVelocityY = 0f
-                            } else {
-                                val dt = elapsed.coerceAtLeast(4L).toFloat()
-                                val frameWheelDx = -dCenterX * pointerTwoFingerWheelScale * twoFingerScrollSensitivity
-                                val frameWheelDy = dCenterY * pointerTwoFingerWheelScale * twoFingerScrollSensitivity
-                                val velocityX = if (axis == ScrollLockAxis.VERTICAL_Y) {
-                                    0f
-                                } else {
-                                    frameWheelDx / dt * 1000f
-                                }
-                                val velocityY = if (axis == ScrollLockAxis.HORIZONTAL_X || keyboardManualPan) {
-                                    0f
-                                } else {
-                                    frameWheelDy / dt * 1000f
-                                }
-                                scrollVelocityX = scrollVelocityX * 0.6f + velocityX * 0.4f
-                                scrollVelocityY = scrollVelocityY * 0.6f + velocityY * 0.4f
-                            }
-                            lastScrollEventTime = now
-                        } else {
-                            lastScrollEventTime = event.eventTime
-                        }
-                        updateMultiOrigin(event)
-                        postInvalidateOnAnimation()
-                }
-            }
-            MotionEvent.ACTION_POINTER_UP -> {
-                if (event.pointerCount == 2 &&
-                    gesturePhase in setOf(GesturePhase.SELECT_DRAG, GesturePhase.FREE_LEFT_BUTTON_DRAG) &&
-                    event.getPointerId(event.actionIndex) == primaryId) {
-                    val remainingIndex = if (event.actionIndex == 0) 1 else 0
-                    primaryId = event.getPointerId(remainingIndex)
-                    lastX = event.getX(remainingIndex)
-                    lastY = event.getY(remainingIndex)
-                }
-                if (event.pointerCount == 2 && gesturePhase in setOf(
-                        GesturePhase.TWO_FINGER_ACTIVE,
-                        GesturePhase.TWO_FINGER_SCROLL,
-                        GesturePhase.TWO_FINGER_PINCH_ZOOM
-                    )
-                ) {
-                    val awaitingTapRelease = gesturePhase == GesturePhase.TWO_FINGER_ACTIVE &&
-                        twoFingerTapCandidate && !twoFingerPinching &&
-                        event.eventTime - twoFingerDownTime < 220L
-                    if (awaitingTapRelease) {
-                        twoFingerFirstUpTime = event.eventTime
-                        val remainingIndex = if (event.actionIndex == 0) 1 else 0
-                        twoFingerRemainingId = event.getPointerId(remainingIndex)
-                        twoFingerRemainingStartX = event.getX(remainingIndex)
-                        twoFingerRemainingStartY = event.getY(remainingIndex)
-                    } else {
-                        twoFingerTapCandidate = false
-                        if (gesturePhase == GesturePhase.TWO_FINGER_SCROLL &&
-                            scrollAxisLock.axis != ScrollLockAxis.UNDECIDED) {
-                            flushPendingOutboundInput()
-                            if (!keyboardManualPan) {
-                                startFrameFling()
-                            }
-                        }
-                        if (pointerMode) {
-                            val remainingIndex = if (event.actionIndex == 0) 1 else 0
-                            primaryId = event.getPointerId(remainingIndex)
-                            lastX = event.getX(remainingIndex)
-                            lastY = event.getY(remainingIndex)
-                            lastMoveEventMs = event.eventTime
-                            gesturePhase = GesturePhase.TRACKPAD_CURSOR_MOVE
-                        } else {
-                            gesturePhase = GesturePhase.CONSUMED_WAIT_ALL_UP
-                        }
-                        scrollVelocityX = 0f
-                        scrollVelocityY = 0f
-                        scrollRemainderX = 0f
-                        scrollRemainderY = 0f
-                    }
-                }
-                multiGesture = true
-                previousSpan = 0f
-            }
-            MotionEvent.ACTION_UP -> try {
-                rightClickRunnable?.let(gestureHandler::removeCallbacks)
-                precisionHoldRunnable?.let(gestureHandler::removeCallbacks)
-                precisionHoldRunnable = null
-                if (gesturePhase == GesturePhase.TRACKPAD_CURSOR_MOVE) {
-                    val index = event.findPointerIndex(primaryId)
-                    if (index >= 0) {
-                        val x = event.getX(index)
-                        val y = event.getY(index)
-                        val gain = ballisticGain(x - lastX, y - lastY, event.eventTime - lastMoveEventMs)
-                        cursorX = (cursorX + (x - lastX) * gain / viewport.scale)
-                            .coerceIn(0f, (viewport.remoteWidth - 1).toFloat())
-                        cursorY = (cursorY + (y - lastY) * gain / viewport.scale)
-                            .coerceIn(0f, (viewport.remoteHeight - 1).toFloat())
-                        lastX = x
-                        lastY = y
-                        val target = resolveTargetDesktopPoint(x, y)
-                        lastInputTarget = target
-                        queuePointerMove(target)
-                    }
-                }
-                // Determine next phase before cleanup; PENDING_SECOND_TAP must survive.
-                var nextPhase = GesturePhase.IDLE
                 when (gesturePhase) {
-                    GesturePhase.PENDING_SINGLE_FINGER -> {
-                        val movement = hypot(event.x - downX, event.y - downY)
-                        if (movement <= touchSlop && event.eventTime - downTime < rightClickHoldDelayMs) {
-                            nextPhase = GesturePhase.PENDING_SECOND_TAP
-                            lastPointerTapUpTime = event.eventTime
-                            lastPointerTapX = event.x
-                            lastPointerTapY = event.y
-                            rightClickRunnable = Runnable {
-                                if (gesturePhase == GesturePhase.PENDING_SECOND_TAP) {
-                                    val target = resolveTargetDesktopPoint(lastPointerTapX, lastPointerTapY)
-                                    val screen = viewport.toScreen(target.x, target.y)
-                                    triggerTapRipple(screen.x, screen.y)
-                                    enqueuePointerClick(target, 1)
-                                    gesturePhase = GesturePhase.IDLE
-                                    performClick()
+                    GesturePhase.TRACKPAD_MOVE -> {
+                        cursorX = (cursorX + (x - lastX) * trackpadSensitivity / viewport.scale)
+                            .coerceIn(0f, (viewport.remoteWidth - 1).toFloat())
+                        cursorY = (cursorY + (y - lastY) * trackpadSensitivity / viewport.scale)
+                            .coerceIn(0f, (viewport.remoteHeight - 1).toFloat())
+                        val point = desktopPoint(resolveTargetDesktopPoint(x, y))
+                        lastInputTarget = point
+                        queuePointerMove(point)
+                        postInvalidateOnAnimation()
+                    }
+                    GesturePhase.DIRECT_TOUCH_DRAG,
+                    GesturePhase.SELECT_DRAG,
+                    GesturePhase.FREE_LEFT_DRAG -> movePointerDrag(x, y)
+                    GesturePhase.TWO_FINGER_ACTIVE -> if (event.pointerCount >= 2) {
+                        val midX = (event.getX(0) + event.getX(1)) * 0.5f
+                        val midY = (event.getY(0) + event.getY(1)) * 0.5f
+                        val span = hypot(event.getX(0) - event.getX(1), event.getY(0) - event.getY(1))
+                        val dx = midX - lastMidX
+                        val dy = midY - lastMidY
+                        val spanChange = abs(span - initialSpan)
+                        if (!twoFingerMoved &&
+                            (hypot(midX - initialMidX, midY - initialMidY) > 6f * density ||
+                                spanChange > 12f * density)
+                        ) {
+                            twoFingerMoved = true
+                        }
+                        val axis = scrollAxisLock.observe(dx, dy)
+                        if (twoFingerMoved) {
+                            if (!zoomLocked && spanChange > 14f * density) {
+                                twoFingerPinching = true
+                            }
+                            if (twoFingerPinching) {
+                                val factor = if (lastSpan > 0f) span / lastSpan else 1f
+                                viewport.transform(factor, dx, dy, midX, midY)
+                            } else {
+                                if (axis != ScrollLockAxis.UNDECIDED) {
+                                    val wheelX = if (axis == ScrollLockAxis.VERTICAL_Y) 0f
+                                        else -dx * pointerTwoFingerWheelScale * twoFingerScrollSensitivity
+                                    val panKeyboardViewport = fixedKeyboardViewport && imeHeightPx > 0 &&
+                                        axis != ScrollLockAxis.HORIZONTAL_X
+                                    val wheelY = if (axis == ScrollLockAxis.HORIZONTAL_X || panKeyboardViewport) 0f
+                                        else dy * pointerTwoFingerWheelScale * twoFingerScrollSensitivity
+                                    if (panKeyboardViewport) {
+                                        keyboardManualPan = true
+                                        cursorFollowPaused = true
+                                        viewport.setPanY(viewport.panY + dy, -keyboardMaxPanUp(), 0f)
+                                    }
+                                    scrollRemainderX += wheelX
+                                    scrollRemainderY += wheelY
+                                    val intX = scrollRemainderX.roundToInt()
+                                    val intY = scrollRemainderY.roundToInt()
+                                    scrollRemainderX -= intX
+                                    scrollRemainderY -= intY
+                                    queueWheel(true, cursorX.roundToInt(), cursorY.roundToInt(), intX)
+                                    queueWheel(false, cursorX.roundToInt(), cursorY.roundToInt(), intY)
+                                    val elapsed = (now - lastScrollEventTime).coerceIn(4L, 80L).toFloat()
+                                    val velocityX = wheelX / elapsed * 1000f
+                                    val velocityY = if (keyboardManualPan) 0f else wheelY / elapsed * 1000f
+                                    scrollVelocityX = scrollVelocityX * 0.6f + velocityX * 0.4f
+                                    scrollVelocityY = scrollVelocityY * 0.6f + velocityY * 0.4f
                                 }
-                            }.also { gestureHandler.postDelayed(it, 240L) }
-                        } else if (rightClickArmed && rightClickTriggerMode == "ON_RELEASE" &&
-                            movement <= touchSlop) {
-                            val target = resolveTargetDesktopPoint(event.x, event.y)
-                            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                            enqueuePointerClick(target, 2)
-                        }
-                    }
-                    GesturePhase.PENDING_DOUBLE_TAP_HOLD -> {
-                        val movement = hypot(event.x - downX, event.y - downY)
-                        if (event.eventTime - downTime >= 150L) {
-                            val target = resolveTargetDesktopPoint(lastPointerTapX, lastPointerTapY)
-                            primaryDownTarget = target
-                            mouseDragMode = MouseDragMode.FREE_LEFT_BUTTON_DRAG
-                            pressLeftMouseDown(target)
-                        } else if (movement <= touchSlop) {
-                            val target = resolveTargetDesktopPoint(event.x, event.y)
-                            val screen = viewport.toScreen(target.x, target.y)
-                            triggerTapRipple(screen.x, screen.y)
-                            enqueuePointerClick(target, 1)
-                            gestureHandler.postDelayed({
-                                enqueuePointerClick(target, 1)
-                            }, 40L)
-                        }
-                    }
-                    GesturePhase.TRACKPAD_CURSOR_MOVE -> flushPendingOutboundInput()
-                    GesturePhase.DIRECT_TOUCH_DRAG -> {
-                        movePointerDrag(event.x, event.y)
-                        releaseLeftMouseDown()
-                    }
-                    GesturePhase.SELECT_DRAG, GesturePhase.FREE_LEFT_BUTTON_DRAG -> {
-                        val index = event.findPointerIndex(primaryId).takeIf { it >= 0 } ?: 0
-                        movePointerDrag(event.getX(index), event.getY(index))
-                        val target = resolveTargetDesktopPoint(event.x, event.y)
-                        releaseLeftMouseUp(target)
-                    }
-                    GesturePhase.TWO_FINGER_SCROLL -> {
-                        if (scrollAxisLock.axis != ScrollLockAxis.UNDECIDED) {
-                            flushPendingOutboundInput()
-                            if (!keyboardManualPan) {
-                                startFrameFling()
                             }
                         }
+                        lastScrollEventTime = now
+                        lastMidX = midX
+                        lastMidY = midY
+                        lastSpan = span
+                        postInvalidateOnAnimation()
+                    } else {
+                        if (hypot(x - lastX, y - lastY) > 6f * density) twoFingerMoved = true
                     }
-                    GesturePhase.TWO_FINGER_ACTIVE -> {
-                        if (twoFingerTapCandidate &&
-                            twoFingerFirstUpTime != Long.MIN_VALUE &&
-                            event.eventTime - twoFingerDownTime < 220L &&
-                            twoFingerFirstUpTime - twoFingerDownTime < 220L &&
-                            event.eventTime - twoFingerFirstUpTime < 220L &&
-                            hypot(event.x - twoFingerRemainingStartX, event.y - twoFingerRemainingStartY) < 12f * density
-                        ) {
-                            if (twoFingerTapAction == "KEYBOARD") {
-                                showKeyboard()
-                            } else {
-                                val target = resolveTargetDesktopPoint(previousCenterX, previousCenterY)
-                                lastInputTarget = target
-                                val screen = viewport.toScreen(target.x, target.y)
-                                triggerTapRipple(screen.x, screen.y)
-                                enqueuePointerClick(target, 2)
+                    GesturePhase.THREE_FINGER_SWIPE -> {
+                        if (event.pointerCount == 3) {
+                            val elapsed = now - threeFingerDownTime
+                            val centerY = (event.getY(0) + event.getY(1) + event.getY(2)) / 3f
+                            val downDistance = centerY - threeFingerStartY
+                            if (!threeFingerTriggered && elapsed in 1L until 450L && downDistance >= 48f * density) {
+                                threeFingerTriggered = true
+                                input.enqueueShortcut(0xE05B, 0xE037)
+                                gesturePhase = GesturePhase.CONSUMED_UNTIL_ALL_UP
                             }
                         }
                     }
                     else -> Unit
                 }
-                primaryId = -1; multiGesture = false; mouseDragging = false
+                lastX = x
+                lastY = y
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                if (gesturePhase == GesturePhase.TWO_FINGER_ACTIVE && event.pointerCount == 2) {
+                    val remainingIndex = if (event.actionIndex == 0) 1 else 0
+                    lastX = event.getX(remainingIndex)
+                    lastY = event.getY(remainingIndex)
+                    primaryId = event.getPointerId(remainingIndex)
+                    if (twoFingerMoved) {
+                        flushPendingOutboundInput()
+                        if (!twoFingerPinching && !keyboardManualPan &&
+                            scrollAxisLock.axis != ScrollLockAxis.UNDECIDED
+                        ) startFrameFling()
+                        gesturePhase = if (pointerMode) GesturePhase.TRACKPAD_MOVE
+                            else GesturePhase.CONSUMED_UNTIL_ALL_UP
+                    }
+                } else if (gesturePhase == GesturePhase.THREE_FINGER_SWIPE && event.pointerCount == 3) {
+                    gesturePhase = GesturePhase.CONSUMED_UNTIL_ALL_UP
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                cancelHoldTimer()
+                cancelDoubleTapHoldTimer()
+                if (gesturePhase == GesturePhase.TRACKPAD_MOVE) {
+                    cursorX = (cursorX + (event.x - lastX) * trackpadSensitivity / viewport.scale)
+                        .coerceIn(0f, (viewport.remoteWidth - 1).toFloat())
+                    cursorY = (cursorY + (event.y - lastY) * trackpadSensitivity / viewport.scale)
+                        .coerceIn(0f, (viewport.remoteHeight - 1).toFloat())
+                    val target = desktopPoint(resolveTargetDesktopPoint(event.x, event.y))
+                    lastInputTarget = target
+                    queuePointerMove(target)
+                } else if (gesturePhase == GesturePhase.DIRECT_TOUCH_DRAG ||
+                    gesturePhase == GesturePhase.SELECT_DRAG ||
+                    gesturePhase == GesturePhase.FREE_LEFT_DRAG
+                ) {
+                    movePointerDrag(event.x, event.y)
+                }
+                releaseLeftMouseDown()
+                val now = android.os.SystemClock.uptimeMillis()
+                val x = event.x
+                val y = event.y
+                when (gesturePhase) {
+                    GesturePhase.PENDING_SINGLE -> if (hypot(x - downX, y - downY) <= touchSlop) {
+                        lastPointerTapX = downX
+                        lastPointerTapY = downY
+                        lastPointerTapUpTime = now
+                        fireSingleClickLater(downX, downY)
+                    }
+                    GesturePhase.HOLD_ARMED -> {
+                        val target = desktopPoint(resolveTargetDesktopPoint(downX, downY))
+                        fireMouseClick(target, 2)
+                    }
+                    GesturePhase.PENDING_DOUBLE_TAP -> {
+                        val elapsed = now - secondTapDownTime
+                        if (elapsed < 160L && hypot(x - downX, y - downY) <= touchSlop) {
+                            fireDoubleClick(downX, downY)
+                        } else if (elapsed >= 160L) {
+                            val target = desktopPoint(resolveTargetDesktopPoint(downX, downY))
+                            pressLeftMouseDown(target)
+                            releaseLeftMouseDown()
+                        }
+                    }
+                    GesturePhase.TWO_FINGER_ACTIVE -> {
+                        if (!twoFingerMoved && now - twoFingerDownTime < 260L) {
+                            if (twoFingerTapAction == "KEYBOARD") {
+                                showKeyboard()
+                            } else {
+                                val target = desktopPoint(resolveTargetDesktopPoint(lastMidX, lastMidY))
+                                lastInputTarget = target
+                                val screen = viewport.toScreen(target.x, target.y)
+                                triggerTapRipple(screen.x, screen.y)
+                                fireMouseClick(target, 2)
+                            }
+                        } else if (twoFingerMoved && !twoFingerPinching && !keyboardManualPan &&
+                            scrollAxisLock.axis != ScrollLockAxis.UNDECIDED
+                        ) {
+                            startFrameFling()
+                        }
+                    }
+                    GesturePhase.TRACKPAD_MOVE -> flushPendingOutboundInput()
+                    else -> Unit
+                }
+                primaryId = -1
+                mouseDragging = false
                 mouseDragMode = MouseDragMode.NONE
-                twoFingerTapCandidate = false; twoFingerPinching = false
-                twoFingerFirstUpTime = Long.MIN_VALUE
-                twoFingerRemainingId = -1
-                keyboardManualPan = false
+                isHoldArmed = false
+                twoFingerMoved = false
+                twoFingerPinching = false
                 scrollAxisLock.reset()
                 scrollVelocityX = 0f; scrollVelocityY = 0f
                 scrollRemainderX = 0f; scrollRemainderY = 0f
-                gesturePhase = nextPhase
-                rightClickArmed = false
+                keyboardManualPan = false
+                gesturePhase = GesturePhase.IDLE
                 parent?.requestDisallowInterceptTouchEvent(false)
                 invalidate()
-            } finally {
-                releaseLeftMouseDown()
             }
             MotionEvent.ACTION_CANCEL -> cancelGesture()
         }
@@ -1111,19 +1020,11 @@ class RdpDesktopView(
         return true
     }
 
-    private fun updateMultiOrigin(event: MotionEvent) {
-        previousCenterX = (event.getX(0) + event.getX(1)) / 2f
-        previousCenterY = (event.getY(0) + event.getY(1)) / 2f
-        previousSpan = hypot(event.getX(0) - event.getX(1), event.getY(0) - event.getY(1))
-    }
-
     private fun cancelGesture() {
-        rightClickRunnable?.let(gestureHandler::removeCallbacks)
-        rightClickRunnable = null
-        precisionHoldRunnable?.let(gestureHandler::removeCallbacks)
-        precisionHoldRunnable = null
-        rightClickConsumed = false
-        rightClickArmed = false
+        cancelHoldTimer()
+        cancelDoubleTapHoldTimer()
+        cancelPendingSingleClick()
+        isHoldArmed = false
         cancelFrameFling()
         input.cancelScrollFling()
         flushPendingOutboundInput()
@@ -1134,11 +1035,10 @@ class RdpDesktopView(
         }
         input.releasePressedInputs()
         mouseDragging = false; mouseDragMode = MouseDragMode.NONE
-        primaryId = -1; mouseButtons = 0; multiGesture = false; keyboardManualPan = false
+        primaryId = -1; mouseButtons = 0
         lastPointerTapUpTime = Long.MIN_VALUE
-        twoFingerTapCandidate = false; twoFingerPinching = false
-        twoFingerFirstUpTime = Long.MIN_VALUE
-        twoFingerRemainingId = -1
+        twoFingerMoved = false
+        keyboardManualPan = false
         scrollAxisLock.reset()
         scrollVelocityX = 0f; scrollVelocityY = 0f
         scrollRemainderX = 0f; scrollRemainderY = 0f
@@ -1152,10 +1052,12 @@ class RdpDesktopView(
         requestFocus()
         cursorX = remote.x; cursorY = remote.y
         if (event.actionMasked != MotionEvent.ACTION_CANCEL) lastInputTarget = remote
-        queuePointerMove(remote)
         val current = if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
             0
         } else event.buttonState
+        val primaryButton = MotionEvent.BUTTON_PRIMARY
+        val draggingButton = if (((current or mouseButtons) and primaryButton) != 0) 1 else 0
+        queuePointerMove(remote, draggingButton)
         listOf(
             MotionEvent.BUTTON_PRIMARY to 1,
             MotionEvent.BUTTON_SECONDARY to 2,

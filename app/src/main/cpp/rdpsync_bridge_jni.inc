@@ -841,6 +841,11 @@ JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeSendPointerE
     if (button < 0 || button > 3) return -3;
     return enqueue_input((InputCommand){button ? INPUT_CLICK : INPUT_MOVE, x, y, button, 0});
 }
+JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeSendMouseMove(JNIEnv* e,jobject o,jint x,jint y,jint button) {
+    (void)e; (void)o;
+    if (button < 0 || button > 3) return -3;
+    return enqueue_input((InputCommand){INPUT_MOVE, x, y, button, 0});
+}
 JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeSendMouseButton(JNIEnv* e,jobject o,jint x,jint y,jint button,jboolean down) {
     (void)e; (void)o;
     if (button < 1 || button > 3) return -3;

@@ -364,6 +364,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         hwheelSender = RdpConnector::sendHWheelEvent,
         pointerSender = RdpConnector::sendPointerEvent,
         mouseButtonSender = RdpConnector::sendMouseButton,
+        mouseMoveSender = RdpConnector::sendMouseMove,
         keySender = RdpConnector::sendKeyEvent,
         textSender = RdpConnector::sendTextInput
     ) }
