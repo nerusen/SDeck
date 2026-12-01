@@ -654,6 +654,7 @@ JNIEXPORT jstring JNICALL Java_com_rdp_sync_network_RdpConnector_nativeGetDiag(J
         pthread_mutex_lock(&s->mutex);
         snprintf(text, sizeof(text), "%s%sdisconnect-error=0x%08x reason=%s\nserver-logoff=%s\nrdpei=%s\ndisplay-state=%d\nframe=%dx%d\n"
                  "rtt-ms=%lld\nbandwidth-kbps=%lld\ninput-queue-drops=%lld\n"
+                 "mouse-input-move=%lld button=%lld wheel=%lld failures=%lld last-flags=0x%04x last-result=%d last-position=%u,%u\n"
                  "gfx=%s\ngfx-last-codec=%d\ngfx-decoded-commands=%lld\n",
                  s->diag, cliprdr_line, (unsigned)s->disconnect_error_code,
                  s->disconnect_error_reason[0] ? s->disconnect_error_reason : "not-recorded",
@@ -661,6 +662,10 @@ JNIEXPORT jstring JNICALL Java_com_rdp_sync_network_RdpConnector_nativeGetDiag(J
                  s->touch_available ? "connected" : "not-negotiated", s->disp_state,
                  s->fb_width, s->fb_height, (long long)s->rtt_ms, (long long)s->bandwidth_kbps,
                  (long long)s->input_drops,
+                 (long long)s->mouse_move_events, (long long)s->mouse_button_events,
+                 (long long)s->mouse_wheel_events, (long long)s->mouse_event_failures,
+                 (unsigned)s->last_mouse_event_flags, s->last_mouse_event_result,
+                 (unsigned)s->last_mouse_event_x, (unsigned)s->last_mouse_event_y,
                  s->gfx_ready ? (s->hw_h264_active ? "hw-h264-ready" : "software-ready") : "not-negotiated",
                  s->gfx_last_codec, (long long)s->gfx_commands);
         pthread_mutex_unlock(&s->mutex);

@@ -65,6 +65,34 @@ class RdpInputDispatcherTest {
         input.shutdownAndJoin()
     }
 
+    @Test fun mouseAndWheelNativeRejectionsAppearInDiagnostics() = runTest {
+        val input = RdpInputDispatcher(
+            touchSender = { _, _, _, _ -> true },
+            wheelSender = { _, _, _ -> -6 },
+            hwheelSender = { _, _, _ -> -6 },
+            pointerSender = { _, _, _ -> -4 },
+            mouseButtonSender = { _, _, _, _ -> -5 },
+            workerDispatcher = StandardTestDispatcher(testScheduler),
+            mouseMoveSender = { _, _, _ -> -3 }
+        )
+        input.enqueuePointerMove(1, 2)
+        input.enqueueMouseMove(3, 4)
+        input.enqueueMouseButton(3, 4, 1, true)
+        input.enqueueMouseButton(3, 4, 1, false)
+        input.enqueueWheel(3, 4, 120)
+        runCurrent()
+
+        assertEquals(1L, input.mouseMoveSendCount)
+        assertEquals(1L, input.pointerSendCount)
+        assertEquals(2L, input.mouseButtonSendCount)
+        assertEquals(1L, input.wheelSendCount)
+        assertEquals(5L, input.failedInputSendCount)
+        assertEquals("wheel rc=-6", input.lastInputFailure)
+        assertTrue(input.inputDiagnostics().contains("failures=5"))
+
+        input.shutdownAndJoin()
+    }
+
     @Test fun shutdownReleasesHeldInputsAndRejectsOldSessionEvents() = runTest {
         val events = mutableListOf<String>()
         val input = RdpInputDispatcher({ id, type, _, _ -> events.add("touch:$id:$type"); true }, { _, _, _ -> 0 }, { _, _, _ -> 0 }, { _, _, b -> events.add("click:$b"); 0 }, { _, _, b, d -> events.add("button:$b:$d"); 0 }, { c, d -> events.add("key:$c:$d"); 0 }, workerDispatcher = StandardTestDispatcher(testScheduler))

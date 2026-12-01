@@ -109,6 +109,10 @@ struct RdpSession {
     int64_t frame_id, bitmap_copies, dirty_pixels, paint_copy_us, bitmap_copy_us;
     int64_t rtt_ms, bandwidth_kbps, network_sample_ms;
     int64_t input_drops, generation;
+    int64_t mouse_move_events, mouse_button_events, mouse_wheel_events, mouse_event_failures;
+    UINT16 last_mouse_event_flags;
+    UINT16 last_mouse_event_x, last_mouse_event_y;
+    int last_mouse_event_result;
     freerdp* instance;
     pthread_t thread;
     int thread_started;
@@ -1341,30 +1345,57 @@ static int coordinate(int value, int limit) {
 static UINT16 button_flag(int button) {
     return button == 1 ? PTR_FLAGS_BUTTON1 : button == 2 ? PTR_FLAGS_BUTTON2 : PTR_FLAGS_BUTTON3;
 }
+static void record_mouse_event_result(RdpSession* s, UINT16 flags, UINT16 x, UINT16 y, BOOL ok) {
+    if (!s) return;
+    pthread_mutex_lock(&s->mutex);
+    if (flags & PTR_FLAGS_MOVE) ++s->mouse_move_events;
+    else if (flags & (PTR_FLAGS_WHEEL | PTR_FLAGS_HWHEEL)) ++s->mouse_wheel_events;
+    else ++s->mouse_button_events;
+    if (!ok) ++s->mouse_event_failures;
+    s->last_mouse_event_flags = flags;
+    s->last_mouse_event_x = x;
+    s->last_mouse_event_y = y;
+    s->last_mouse_event_result = ok ? 1 : 0;
+    pthread_mutex_unlock(&s->mutex);
+}
+static BOOL send_mouse_event(RdpSession* s, UINT16 flags, UINT16 x, UINT16 y) {
+    rdpContext* ctx = s && s->instance ? s->instance->context : NULL;
+    rdpInput* input = ctx ? ctx->input : NULL;
+    const BOOL ok = input && input->MouseEvent && input->MouseEvent(input, flags, x, y);
+    record_mouse_event_result(s, flags, x, y, ok);
+    return ok;
+}
 static BOOL execute_input(RdpSession* s, InputCommand command) {
+    if (!s || !s->instance || !s->instance->context || !s->instance->context->settings) {
+        if (command.kind == INPUT_MOVE || command.kind == INPUT_CLICK ||
+            command.kind == INPUT_BUTTON || command.kind == INPUT_WHEEL ||
+            command.kind == INPUT_HWHEEL)
+            record_mouse_event_result(s, 0, 0, 0, FALSE);
+        return FALSE;
+    }
     rdpContext* ctx = s->instance->context;
-    rdpInput* input = ctx->input;
+    rdpInput* input = ctx ? ctx->input : NULL;
     const int width = (int)freerdp_settings_get_uint32(ctx->settings, FreeRDP_DesktopWidth);
     const int height = (int)freerdp_settings_get_uint32(ctx->settings, FreeRDP_DesktopHeight);
     const UINT16 x = (UINT16)coordinate(command.x, width), y = (UINT16)coordinate(command.y, height);
     switch (command.kind) {
         case INPUT_MOVE:
             s->mouse_x = x; s->mouse_y = y;
-            return input->MouseEvent(input, PTR_FLAGS_MOVE |
+            return send_mouse_event(s, PTR_FLAGS_MOVE |
                 (command.code ? button_flag(command.code) : 0), x, y);
         case INPUT_CLICK: {
             const UINT16 flag = button_flag(command.code);
             s->mouse_x = x; s->mouse_y = y;
             s->held_buttons[command.code - 1] = 1;
-            BOOL down = input->MouseEvent(input, flag | PTR_FLAGS_DOWN, x, y);
-            BOOL up = input->MouseEvent(input, flag, x, y);
+            BOOL down = send_mouse_event(s, flag | PTR_FLAGS_DOWN, x, y);
+            BOOL up = send_mouse_event(s, flag, x, y);
             if (up) s->held_buttons[command.code - 1] = 0;
             return down && up;
         }
         case INPUT_BUTTON: {
             s->mouse_x = x; s->mouse_y = y;
             if (command.action) s->held_buttons[command.code - 1] = 1;
-            BOOL ok = input->MouseEvent(input, button_flag(command.code) |
+            BOOL ok = send_mouse_event(s, button_flag(command.code) |
                 (command.action ? PTR_FLAGS_DOWN : 0), x, y);
             if (ok && !command.action) s->held_buttons[command.code - 1] = 0;
             return ok;
@@ -1377,7 +1408,7 @@ static BOOL execute_input(RdpSession* s, InputCommand command) {
                 const int step = delta > 255 ? 255 : delta < -255 ? -255 : delta;
                 const UINT16 flags = (command.kind == INPUT_WHEEL ? PTR_FLAGS_WHEEL : PTR_FLAGS_HWHEEL) |
                     (step < 0 ? PTR_FLAGS_WHEEL_NEGATIVE | ((0x100 + step) & 0xff) : step);
-                if (!input->MouseEvent(input, flags, x, y)) return FALSE;
+                if (!send_mouse_event(s, flags, x, y)) return FALSE;
                 delta -= step;
             }
             return TRUE;
@@ -1465,7 +1496,7 @@ static void release_remote_inputs(RdpSession* s) {
     }
     for (int button = 0; button < 3; ++button) {
         if (!s->held_buttons[button]) continue;
-        (void)input->MouseEvent(input, button_flag(button + 1), (UINT16)s->mouse_x, (UINT16)s->mouse_y);
+        (void)send_mouse_event(s, button_flag(button + 1), (UINT16)s->mouse_x, (UINT16)s->mouse_y);
         s->held_buttons[button] = 0;
     }
     pthread_mutex_lock(&s->channel_mutex);

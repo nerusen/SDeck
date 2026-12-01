@@ -186,6 +186,10 @@ class RdpDesktopView(
     private var threeFingerStartY = 0f
     private var threeFingerTriggered = false
     private var isLeftMouseDown = false
+    private var touchEventCount = 0L
+    private var mouseToolEventCount = 0L
+    private var lastTouchSource = 0
+    private var lastTouchToolType = MotionEvent.TOOL_TYPE_UNKNOWN
 
     private enum class GesturePhase {
         IDLE,
@@ -261,6 +265,11 @@ class RdpDesktopView(
     }
 
     fun viewportSnapshot(): ViewportTransform.Snapshot = viewport.snapshot()
+
+    fun gestureInputDiagnostics(): String =
+        "touch-events=$touchEventCount mouse-tool-events=$mouseToolEventCount " +
+            "last-source=0x%08X last-tool=$lastTouchToolType phase=$gesturePhase"
+                .format(lastTouchSource)
 
     fun showKeyboard() {
         isSoftKeyboardVisible = true
@@ -682,7 +691,16 @@ class RdpDesktopView(
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         framePacer.notifyUserInteraction(System.nanoTime(), panelMaxFps)
-        if (event.isFromSource(InputDevice.SOURCE_MOUSE)) return handleMouse(event)
+        lastTouchSource = event.source
+        touchEventCount++
+        val toolIndex = event.actionIndex.takeIf { it in 0 until event.pointerCount }
+        lastTouchToolType = toolIndex?.let(event::getToolType) ?: MotionEvent.TOOL_TYPE_UNKNOWN
+        if (event.isFromSource(InputDevice.SOURCE_MOUSE) &&
+            lastTouchToolType == MotionEvent.TOOL_TYPE_MOUSE
+        ) {
+            mouseToolEventCount++
+            return handleMouse(event)
+        }
         if (bitmap == null) {
             if (gesturePhase != GesturePhase.IDLE) cancelGesture()
             return true
@@ -919,9 +937,6 @@ class RdpDesktopView(
             MotionEvent.ACTION_POINTER_UP -> {
                 if (gesturePhase == GesturePhase.TWO_FINGER_ACTIVE && event.pointerCount == 2) {
                     val remainingIndex = if (event.actionIndex == 0) 1 else 0
-                    lastX = event.getX(remainingIndex)
-                    lastY = event.getY(remainingIndex)
-                    primaryId = event.getPointerId(remainingIndex)
                     if (twoFingerMoved) {
                         flushPendingOutboundInput()
                         if (!twoFingerPinching && !keyboardManualPan &&
@@ -930,6 +945,9 @@ class RdpDesktopView(
                         gesturePhase = if (pointerMode) GesturePhase.TRACKPAD_MOVE
                             else GesturePhase.CONSUMED_UNTIL_ALL_UP
                     }
+                    primaryId = event.getPointerId(remainingIndex)
+                    lastX = event.getX(remainingIndex)
+                    lastY = event.getY(remainingIndex)
                 } else if (gesturePhase == GesturePhase.THREE_FINGER_SWIPE && event.pointerCount == 3) {
                     gesturePhase = GesturePhase.CONSUMED_UNTIL_ALL_UP
                 }

@@ -67,6 +67,18 @@ class RdpInputDispatcher(
         private set
     @Volatile var failedTextSends: Long = 0
         private set
+    @Volatile var mouseMoveSendCount: Long = 0
+        private set
+    @Volatile var pointerSendCount: Long = 0
+        private set
+    @Volatile var mouseButtonSendCount: Long = 0
+        private set
+    @Volatile var wheelSendCount: Long = 0
+        private set
+    @Volatile var failedInputSendCount: Long = 0
+        private set
+    @Volatile var lastInputFailure: String = ""
+        private set
     private data class DirectContact(
         val remoteStartX: Int,
         val remoteStartY: Int,
@@ -103,7 +115,12 @@ class RdpInputDispatcher(
                     val packet = synchronized(lock) { queue.pollFirst() } ?: break
                     if (packet === Packet.Stop) return@launch
                     // A failed send must not kill the worker before releases.
-                    try { dispatch(packet) } catch (_: Exception) { }
+                    try {
+                        dispatch(packet)
+                    } catch (error: Exception) {
+                        failedInputSendCount++
+                        lastInputFailure = "dispatch: ${error.message ?: error.javaClass.simpleName}"
+                    }
                 }
             }
         } finally {
@@ -150,14 +167,14 @@ class RdpInputDispatcher(
             is Packet.Motion -> if (packet.id == null) {
                 cancelFling()
                 pointer = Contact(packet.x, packet.y)
-                pointerSender(packet.x, packet.y, 0)
+                sendPointer(packet.x, packet.y, 0)
             } else if (contacts.containsKey(packet.id)) {
                 contacts[packet.id] = Contact(packet.x, packet.y)
                 touchSender(packet.id, 1, packet.x, packet.y)
             }
             is Packet.MouseMove -> {
                 pointer = Contact(packet.x, packet.y)
-                mouseMoveSender(packet.x, packet.y, packet.button)
+                sendMouseMove(packet.x, packet.y, packet.button)
             }
             is Packet.Touch -> {
                 if (packet.type == 0) cancelFling()
@@ -193,10 +210,43 @@ class RdpInputDispatcher(
         var remaining = delta
         while (remaining != 0) {
             val part = remaining.coerceIn(-255, 255)
-            if (horizontal) hwheelSender(x, y, part) else wheelSender(x, y, part)
+            val result = if (horizontal) hwheelSender(x, y, part) else wheelSender(x, y, part)
+            recordInputSend(if (horizontal) "hwheel" else "wheel", result, wheel = true)
             remaining -= part
         }
     }
+
+    private fun sendPointer(x: Int, y: Int, button: Int) {
+        val result = pointerSender(x, y, button)
+        pointerSendCount++
+        recordInputSend(if (button == 0) "pointer" else "pointer-click", result)
+    }
+
+    private fun sendMouseMove(x: Int, y: Int, button: Int) {
+        val result = mouseMoveSender(x, y, button)
+        mouseMoveSendCount++
+        recordInputSend("mouse-move", result)
+    }
+
+    private fun sendMouseButton(x: Int, y: Int, button: Int, down: Boolean) {
+        val result = mouseButtonSender(x, y, button, down)
+        mouseButtonSendCount++
+        recordInputSend(if (down) "button-down" else "button-up", result)
+    }
+
+    private fun recordInputSend(kind: String, result: Int, wheel: Boolean = false) {
+        if (wheel) wheelSendCount++
+        if (result != 0) {
+            failedInputSendCount++
+            lastInputFailure = "$kind rc=$result"
+        }
+    }
+
+    fun inputDiagnostics(): String =
+        "kotlin-input move=$mouseMoveSendCount pointer=$pointerSendCount button=$mouseButtonSendCount " +
+            "wheel=$wheelSendCount failures=$failedInputSendCount" +
+            lastInputFailure.takeIf { it.isNotBlank() }?.let { " last=$it" }.orEmpty()
+
     private fun cancelFling() {
         flingGeneration++
         flingJob?.cancel()
@@ -225,13 +275,13 @@ class RdpInputDispatcher(
     fun enqueuePointerClick(x: Int, y: Int, button: Int) = offer(Packet.Action {
         cancelFling()
         pointer = Contact(x, y)
-        pointerSender(x, y, button)
+        sendPointer(x, y, button)
     })
     fun enqueueMouseButton(x: Int, y: Int, button: Int, down: Boolean) = offer(Packet.Action {
         cancelFling()
         pointer = Contact(x, y)
         if (down) buttons.add(button) else buttons.remove(button)
-        mouseButtonSender(x, y, button, down)
+        sendMouseButton(x, y, button, down)
     })
     fun enqueueWheel(x: Int, y: Int, delta: Int) = offer(Packet.Wheel(false, x, y, delta))
     fun enqueueHWheel(x: Int, y: Int, delta: Int) = offer(Packet.Wheel(true, x, y, delta))
@@ -311,10 +361,10 @@ class RdpInputDispatcher(
                 state.dragging = true
                 lastFallbackTapUpTime = Long.MIN_VALUE
                 buttons.add(1)
-                mouseButtonSender(state.remoteStartX, state.remoteStartY, 1, true)
+                sendMouseButton(state.remoteStartX, state.remoteStartY, 1, true)
             }
             state.moved = state.moved || moved
-            if (state.dragging) pointerSender(packet.x, packet.y, 0)
+            if (state.dragging) sendPointer(packet.x, packet.y, 0)
             else if (state.moved) {
                 state.remainderX -= dx
                 state.remainderY += dy
@@ -327,12 +377,12 @@ class RdpInputDispatcher(
             }
         } else if (packet.type == 2 || packet.type == 3) {
             if (state.dragging) {
-                mouseButtonSender(packet.x, packet.y, 1, false)
+                sendMouseButton(packet.x, packet.y, 1, false)
                 buttons.remove(1)
                 lastFallbackTapUpTime = Long.MIN_VALUE
             } else if (packet.type == 2 && !state.moved && !state.failedAfterDown) {
                 val isLongPress = packet.time - state.startedAt >= 500
-                pointerSender(packet.x, packet.y, if (isLongPress) 2 else 1)
+                sendPointer(packet.x, packet.y, if (isLongPress) 2 else 1)
                 if (!isLongPress) {
                     lastFallbackTapUpTime = packet.time
                     lastFallbackTapScreenX = packet.screenX
@@ -374,7 +424,7 @@ class RdpInputDispatcher(
         contacts.toMap().forEach { (id, point) -> runCatching { touchSender(id, 3, point.x, point.y) } }
         contacts.clear()
         directContacts.clear()
-        buttons.toSet().forEach { runCatching { mouseButtonSender(pointer.x, pointer.y, it, false) } }
+        buttons.toSet().forEach { runCatching { sendMouseButton(pointer.x, pointer.y, it, false) } }
         buttons.clear()
         keys.toSet().forEach { runCatching { keySender(it, 0) } }
         keys.clear()

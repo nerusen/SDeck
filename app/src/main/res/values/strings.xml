@@ -101,6 +101,7 @@ RDP passwords are not sent and the legacy cloud file is untouched. Import preser
     <string name="status_server_signed_out">Server signed out of the session</string>
     <string name="connecting_size">Connecting (%1$d × %2$d)…</string>
     <string name="input_busy">Input was busy. Held keys have been safely released; please try again.</string>
+    <string name="input_send_failed">Mouse or wheel input was rejected. Check session diagnostics for send results.</string>
     <string name="text_interrupted">Text input was interrupted and may be incomplete. Check the remote text before retrying.</string>
     <string name="certificate_mismatch">The certificate response does not match this connection. Connection refused.</string>
     <string name="transfer_init_error">File transfer could not start. Reconnect to try again.</string>

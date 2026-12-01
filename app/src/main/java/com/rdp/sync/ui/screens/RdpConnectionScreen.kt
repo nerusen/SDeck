@@ -368,6 +368,11 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         keySender = RdpConnector::sendKeyEvent,
         textSender = RdpConnector::sendTextInput
     ) }
+    fun inputDiagnostics(): String = buildString {
+        append(RdpConnector.getDiag())
+        append(input.inputDiagnostics()).append('\n')
+        desktopView?.let { append(it.gestureInputDiagnostics()).append('\n') }
+    }
 
     DisposableEffect(lifecycleOwner, modifierState, input) {
         val observer = LifecycleEventObserver { _, event ->
@@ -481,6 +486,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                     status = snapshot.first
                     if (input.overloadCount > 0) inputWarning = context.getString(R.string.input_busy)
                     if (input.failedTextSends > 0) inputWarning = context.getString(R.string.text_interrupted)
+                    if (input.failedInputSendCount > 0) inputWarning = context.getString(R.string.input_send_failed)
                     isConnected = snapshot.second
                     sharedDriveState = withContext(Dispatchers.IO) { RdpConnector.sharedDriveState() }
                     if (isConnected) {
@@ -948,7 +954,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                     }
                     Spacer(Modifier.height(12.dp))
                     Button(onClick = { showReconnect = true }) { Text(context.getString(R.string.reconnect)) }
-                    TextButton(onClick = { diagnostics = RdpConnector.getDiag().ifBlank { context.getString(R.string.no_diagnostics) }; showDiagnostics = true }) { Text(context.getString(R.string.view_diagnostics)) }
+                    TextButton(onClick = { diagnostics = inputDiagnostics().ifBlank { context.getString(R.string.no_diagnostics) }; showDiagnostics = true }) { Text(context.getString(R.string.view_diagnostics)) }
                 }
             }
         },
@@ -1172,7 +1178,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         onReconnect = { showSettings = false; showReconnect = true },
         onSharedDrive = { showSettings = false; openSharedDrive() },
         onChange = ::saveSettings, onDismiss = { showSettings = false }, onDiagnostics = {
-        diagnostics = RdpConnector.getDiag().ifBlank { context.getString(R.string.no_diagnostics) }; showDiagnostics = true
+        diagnostics = inputDiagnostics().ifBlank { context.getString(R.string.no_diagnostics) }; showDiagnostics = true
     })
     if (showReconnect) {
         SDeckDialog(
