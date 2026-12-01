@@ -979,7 +979,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                         IconButton(onClick = { setPointerMode(!pointerMode) }, enabled = isConnected) {
                             Icon(if (pointerMode) Icons.Default.Mouse else Icons.Default.TouchApp, if (pointerMode) context.getString(R.string.direct_touch) else context.getString(R.string.trackpad))
                         }
-                        IconButton(onClick = { if (imeVisible) desktopView?.hideKeyboard() else desktopView?.showKeyboard() }, enabled = isConnected) { Icon(Icons.Default.Keyboard, context.getString(R.string.toggle_keyboard)) }
+                        IconButton(onClick = { if (imeVisible || imeHeightPx > 0) desktopView?.hideKeyboard() else desktopView?.showKeyboard() }, enabled = isConnected) { Icon(Icons.Default.Keyboard, context.getString(R.string.toggle_keyboard)) }
                         if (wideLandscapeToolbar) {
                             IconButton(onClick = { showPaste = true }, enabled = isConnected) { Icon(Icons.Default.ContentPaste, context.getString(R.string.send_text)) }
                             IconButton(onClick = { desktopView?.resetZoom() }, enabled = isConnected) { Icon(Icons.Default.ZoomOutMap, context.getString(R.string.reset_view)) }
@@ -994,7 +994,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                             IconButton(onClick = { setPointerMode(!pointerMode) }, enabled = isConnected) {
                                 Icon(if (pointerMode) Icons.Default.Mouse else Icons.Default.TouchApp, if (pointerMode) context.getString(R.string.direct_touch) else context.getString(R.string.trackpad))
                             }
-                            IconButton(onClick = { if (imeVisible) desktopView?.hideKeyboard() else desktopView?.showKeyboard() }, enabled = isConnected) { Icon(Icons.Default.Keyboard, context.getString(R.string.toggle_keyboard)) }
+                            IconButton(onClick = { if (imeVisible || imeHeightPx > 0) desktopView?.hideKeyboard() else desktopView?.showKeyboard() }, enabled = isConnected) { Icon(Icons.Default.Keyboard, context.getString(R.string.toggle_keyboard)) }
                             IconButton(onClick = { showPaste = true }, enabled = isConnected) { Icon(Icons.Default.ContentPaste, context.getString(R.string.send_text)) }
                             TextButton(onClick = { desktopView?.resetZoom() }, enabled = isConnected) { Text(context.getString(R.string.reset_view)) }
                             TextButton(onClick = { showSettings = true }) { Text(context.getString(R.string.quality_short)) }
@@ -1015,10 +1015,12 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         },
         imeQuickBar = {
             SessionImeQuickBar(
-                visible = !isInPictureInPicture && imeVisible && isConnected,
+                visible = !isInPictureInPicture && (imeVisible || imeHeightPx > 0) && isConnected,
                 input = input,
                 modifierState = modifierState,
-                onHideKeyboard = { desktopView?.hideKeyboard() }
+                onHideKeyboard = { desktopView?.hideKeyboard() },
+                customShortcutCombos = appSettings.customShortcutCombos,
+                enabledDockExtraKeys = appSettings.enabledDockExtraKeys
             )
         },
         imeControls = {
@@ -1030,12 +1032,12 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 deviceName = device.name,
                 peerIsUnix = peerIsUnix,
                 fullscreen = fullscreen,
-                imeVisible = imeVisible,
+                imeVisible = imeVisible || imeHeightPx > 0,
                 pointerMode = pointerMode,
                 connected = isConnected,
                 rxBytes = liveRxBytes,
                 txBytes = liveTxBytes,
-                onKeyboard = { if (imeVisible) desktopView?.hideKeyboard() else desktopView?.showKeyboard() },
+                onKeyboard = { if (imeVisible || imeHeightPx > 0) desktopView?.hideKeyboard() else desktopView?.showKeyboard() },
                 onPointerMode = { setPointerMode(!pointerMode) },
                 onChromeMode = { fullscreen = !fullscreen },
                 onSettings = { showSettings = true },
@@ -1057,7 +1059,8 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                         ).show()
                     }
                 },
-                onPictureInPicture = ::enterPictureInPicture
+                onPictureInPicture = ::enterPictureInPicture,
+                modifierState = modifierState
             )
         }
     )

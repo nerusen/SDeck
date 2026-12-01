@@ -29,6 +29,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -104,7 +105,7 @@ internal fun SessionViewportLayout(
             Box { desktop() }
             Box(Modifier.inactiveChrome(floatingChromeActive)) { toolbar() }
             Box(Modifier.inactiveChrome(!floatingChromeActive)) { imeControls() }
-            Box { imeQuickBar() }
+            Box(Modifier.zIndex(2f)) { imeQuickBar() }
         }
     ) { children, constraints ->
         val originX = layoutOrigin.x
@@ -213,7 +214,7 @@ internal fun SessionViewportLayout(
             fullscreen,
             localSafe
         )
-        floatingChromeActive = fullscreen || geometry.imeOccluded
+        floatingChromeActive = fullscreen || geometry.imeOccluded || detectedIme > 0
         val quickBarReserve = if (geometry.imeOccluded) quickBarPlaceable.height.coerceAtMost(geometry.localDesktopHeight / 3) else 0
         val effectiveLocalDesktopHeight = (geometry.localDesktopHeight - quickBarReserve).coerceAtLeast(0)
         val desktopPlaceable = children[1].measure(Constraints.fixed(geometry.width, effectiveLocalDesktopHeight))
@@ -224,8 +225,16 @@ internal fun SessionViewportLayout(
             desktopPlaceable.place(geometry.left, geometry.desktopTop)
             if (geometry.imeOccluded && quickBarPlaceable.height > 0) {
                 quickBarPlaceable.place(geometry.left, geometry.desktopTop + effectiveLocalDesktopHeight)
+            } else if (quickBarPlaceable.height > 0) {
+                val aboveIme = if (detectedIme > 0) {
+                    windowHeight - detectedIme - originY - quickBarPlaceable.height
+                } else {
+                    constraints.maxHeight - quickBarPlaceable.height
+                }
+                val maxTop = (constraints.maxHeight - quickBarPlaceable.height).coerceAtLeast(0)
+                quickBarPlaceable.place(geometry.left, aboveIme.coerceIn(0, maxTop))
             }
-            if (fullscreen || geometry.imeOccluded) {
+            if (fullscreen || geometry.imeOccluded || detectedIme > 0) {
                 val cs = SessionInsetPolicy.controlInsets(Build.VERSION.SDK_INT, fullscreen, stableControlSafe, localSafe)
                 val safeLeft = maxOf(geometry.left, (cs.left - originX).coerceAtLeast(0))
                 val safeRight = minOf(
@@ -233,7 +242,7 @@ internal fun SessionViewportLayout(
                     (windowWidth - cs.right - originX).coerceAtLeast(safeLeft)
                 )
                 val safeTop = maxOf(geometry.desktopTop, (cs.top - originY).coerceAtLeast(0))
-                val bottomInset = maxOf(cs.bottom, ime)
+                val bottomInset = maxOf(cs.bottom, detectedIme)
                 val safeBottom = minOf(
                     geometry.desktopTop + effectiveLocalDesktopHeight,
                     (windowHeight - bottomInset - originY).coerceAtLeast(safeTop)

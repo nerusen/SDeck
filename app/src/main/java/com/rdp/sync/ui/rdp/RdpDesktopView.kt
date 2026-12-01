@@ -26,6 +26,7 @@ import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import com.rdp.sync.R
 import com.rdp.sync.network.InertialScroll
+import com.rdp.sync.network.KeyboardShortcutScancodes
 import com.rdp.sync.network.RdpConnector
 import com.rdp.sync.network.RdpInputDispatcher
 import kotlin.math.abs
@@ -1138,26 +1139,23 @@ class RdpDesktopView(
             override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean =
                 observed("commit", text?.length ?: -1) {
                     val textString = text?.toString().orEmpty()
-                    val activeModifier = modifierState.hasModifiers
-                    if (activeModifier && textString.isNotEmpty()) {
-                        textString.forEach { character ->
-                            val scancode = when (character.lowercaseChar()) {
-                                'a' -> 0x1E; 'b' -> 0x30; 'c' -> 0x2E; 'd' -> 0x20
-                                'e' -> 0x12; 'f' -> 0x21; 'g' -> 0x22; 'h' -> 0x23
-                                'i' -> 0x17; 'j' -> 0x24; 'k' -> 0x25; 'l' -> 0x26
-                                'm' -> 0x32; 'n' -> 0x31; 'o' -> 0x18; 'p' -> 0x19
-                                'q' -> 0x10; 'r' -> 0x13; 's' -> 0x1F; 't' -> 0x14
-                                'u' -> 0x16; 'v' -> 0x2F; 'w' -> 0x11; 'x' -> 0x2D
-                                'y' -> 0x15; 'z' -> 0x2C; '\n' -> 0x1C; '\t' -> 0x0F
-                                ' ' -> 0x39; in '0'..'9' -> 0x0B + (character - '0')
-                                else -> 0
+                    if (modifierState.hasModifiers && textString.isNotEmpty()) {
+                        val key = KeyboardShortcutScancodes.characterKey(textString.first())
+                        if (key == null) {
+                            releaseActiveModifiers()
+                            buffer.commit(textString)
+                        } else {
+                            if (key.needsShift && !modifierState.shiftLatched) {
+                                input.enqueueShortcut(0x2A, key.scancode)
+                            } else {
+                                input.enqueueKeyStroke(key.scancode)
                             }
-                            if (scancode != 0) input.enqueueKeyStroke(scancode)
+                            releaseActiveModifiers()
+                            textString.drop(1).takeIf { it.isNotEmpty() }?.let(buffer::commit)
                         }
                     } else {
                         buffer.commit(textString)
                     }
-                    if (textString.isNotEmpty()) releaseActiveModifiers()
                     true
                 }
 
@@ -1197,6 +1195,7 @@ class RdpDesktopView(
                 observed("editor-action") {
                     buffer.finish()
                     input.enqueueKeyStroke(0x1C)
+                    releaseActiveModifiers()
                     true
                 }
 

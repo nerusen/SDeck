@@ -28,6 +28,7 @@ import com.rdp.sync.ui.screens.DisplaySettingsScreen
 import com.rdp.sync.ui.screens.GatewaySettingsScreen
 import com.rdp.sync.ui.screens.GeneralSettingsScreen
 import com.rdp.sync.ui.screens.GestureGuideScreen
+import com.rdp.sync.ui.screens.KeyboardDockSettingsScreen
 import com.rdp.sync.ui.screens.RdpConnectionScreen
 import com.rdp.sync.ui.screens.SettingsScreen
 import com.rdp.sync.ui.screens.TroubleshootingScreen
@@ -222,6 +223,7 @@ fun AppNavigation(initialIntent: Intent? = null, navigationIntents: Flow<Intent>
                 onBack = { navController.popBackStack() },
                 onNavigateToGeneral = { navController.navigate("settings_general") },
                 onNavigateToGestureGuide = { navController.navigate("settings_gesture_guide") },
+                onNavigateToKeyboardDock = { navController.navigate("settings_keyboard_dock") },
                 onNavigateToDisplay = { navController.navigate("settings_display") },
                 onNavigateToGateway = { navController.navigate("settings_gateway") },
                 onNavigateToCredentials = { navController.navigate("settings_credentials") },
@@ -252,6 +254,10 @@ fun AppNavigation(initialIntent: Intent? = null, navigationIntents: Flow<Intent>
         
         composable("settings_display") {
             DisplaySettingsScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable("settings_keyboard_dock") {
+            KeyboardDockSettingsScreen(onBack = { navController.popBackStack() })
         }
         
         composable("settings_gateway") {

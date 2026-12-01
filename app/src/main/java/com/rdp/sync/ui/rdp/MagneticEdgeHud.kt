@@ -12,7 +12,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -22,6 +21,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,6 +35,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -41,13 +43,18 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.rdp.sync.R
+import com.rdp.sync.RdpSyncApplication
 import com.rdp.sync.data.AppSettings
 import com.rdp.sync.data.AppSettingsStore
+import com.rdp.sync.data.CustomShortcutCombo
+import com.rdp.sync.network.KeyboardShortcutScancodes
 import com.rdp.sync.network.RdpInputDispatcher
+import com.rdp.sync.network.RdpConnector
 import com.rdp.sync.ui.designsystem.theme.SDeckTheme
 import com.rdp.sync.ui.designsystem.tokens.SDeckType
 import kotlinx.coroutines.delay
@@ -159,11 +166,18 @@ internal fun MagneticEdgeHud(
     onSharedSpace: () -> Unit = {},
     onSharedDrive: () -> Unit = {},
     onRotateScreen: () -> Unit = {},
-    onPictureInPicture: () -> Unit = {}
+    onPictureInPicture: () -> Unit = {},
+    modifierState: ModifierState? = null
 ) {
     val context = LocalContext.current
-    val settingsStore = remember(context) { AppSettingsStore(context.applicationContext) }
+    val app = context.applicationContext as RdpSyncApplication
+    val settingsStore = remember(app) { app.settingsStore }
     val settings by settingsStore.settings.collectAsState(initial = AppSettings())
+    val sharedModifierState = modifierState ?: remember { ModifierState() }
+    val latchedCtrl by sharedModifierState.ctrlActive.collectAsState()
+    val latchedAlt by sharedModifierState.altActive.collectAsState()
+    val latchedShift by sharedModifierState.shiftActive.collectAsState()
+    val latchedMeta by sharedModifierState.metaActive.collectAsState()
     val colors = SDeckTheme.colors
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
@@ -171,6 +185,18 @@ internal fun MagneticEdgeHud(
     val scope = rememberCoroutineScope()
     var expanded by remember { mutableStateOf(false) }
     var idleTucked by remember { mutableStateOf(false) }
+
+    fun toggleModifier(mask: Int, scan: Int) {
+        input.enqueueKey(scan, sharedModifierState.tap(mask))
+    }
+
+    fun releaseHudModifiers() {
+        if (sharedModifierState.ctrlLatched) input.enqueueKey(0x1D, false)
+        if (sharedModifierState.altLatched) input.enqueueKey(0x38, false)
+        if (sharedModifierState.shiftLatched) input.enqueueKey(0x2A, false)
+        if (sharedModifierState.metaLatched) input.enqueueKey(0xE05B, false)
+        sharedModifierState.releaseAll()
+    }
 
     BackHandler(enabled = expanded) { expanded = false }
     LaunchedEffect(fullscreen, imeVisible) { expanded = false }
@@ -451,18 +477,21 @@ internal fun MagneticEdgeHud(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            HudKeyChip("Win", enabled = connected) { expanded = false; input.enqueueKeyStroke(0xE05B) }
-                            HudKeyChip("Esc", enabled = connected) { expanded = false; input.enqueueKeyStroke(0x01) }
-                            HudKeyChip("Tab", enabled = connected) { expanded = false; input.enqueueKeyStroke(0x0F) }
-                            HudKeyChip("Ctrl+C", enabled = connected) { expanded = false; input.enqueueShortcut(0x1D, 0x2E) }
-                            HudKeyChip("Ctrl+V", enabled = connected) { expanded = false; input.enqueueShortcut(0x1D, 0x2F) }
-                            HudKeyChip("Ctrl+Shift+V", enabled = connected) { expanded = false; input.enqueueShortcut(0x1D, 0x2A, 0x2F) }
-                            HudKeyChip("Ctrl+Alt+Del", enabled = connected) { expanded = false; input.enqueueShortcut(0x1D, 0x38, 0xE053) }
-                            HudKeyChip("Task Manager", enabled = connected) { expanded = false; input.enqueueShortcut(0x1D, 0x2A, 0x01) }
-                            HudKeyChip("Run", enabled = connected) { expanded = false; input.enqueueShortcut(0xE05B, 0x13) }
-                            HudKeyChip("Zoom In", enabled = connected) { expanded = false; input.enqueueShortcut(0x1D, 0x0D) }
-                            HudKeyChip("Zoom Out", enabled = connected) { expanded = false; input.enqueueShortcut(0x1D, 0x0C) }
-                            HudKeyChip("Refresh", enabled = connected) { expanded = false; input.enqueueShortcut(0x1D, 0x13) }
+                            HudLatchChip("Ctrl", latchedCtrl) { toggleModifier(ModifierState.CTRL, 0x1D) }
+                            HudLatchChip("Shift", latchedShift) { toggleModifier(ModifierState.SHIFT, 0x2A) }
+                            HudLatchChip("Alt", latchedAlt) { toggleModifier(ModifierState.ALT, 0x38) }
+                            HudLatchChip("Win", latchedMeta) { toggleModifier(ModifierState.META, 0xE05B) }
+                            HudKeyChip("Esc", enabled = connected) { expanded = false; input.enqueueKeyStroke(0x01); releaseHudModifiers() }
+                            HudKeyChip("Tab", enabled = connected) { expanded = false; input.enqueueKeyStroke(0x0F); releaseHudModifiers() }
+                            HudKeyChip("Ctrl+C", enabled = connected) { expanded = false; releaseHudModifiers(); input.enqueueShortcut(0x1D, 0x2E) }
+                            HudKeyChip("Ctrl+V", enabled = connected) { expanded = false; releaseHudModifiers(); input.enqueueShortcut(0x1D, 0x2F) }
+                            HudKeyChip("Ctrl+Shift+V", enabled = connected) { expanded = false; releaseHudModifiers(); input.enqueueShortcut(0x1D, 0x2A, 0x2F) }
+                            HudKeyChip("Ctrl+Alt+Del", enabled = connected) { expanded = false; releaseHudModifiers(); input.enqueueShortcut(0x1D, 0x38, 0xE053) }
+                            HudKeyChip("Task Manager", enabled = connected) { expanded = false; releaseHudModifiers(); input.enqueueShortcut(0x1D, 0x2A, 0x01) }
+                            HudKeyChip("Run", enabled = connected) { expanded = false; releaseHudModifiers(); input.enqueueShortcut(0xE05B, 0x13) }
+                            HudKeyChip("Zoom In", enabled = connected) { expanded = false; releaseHudModifiers(); input.enqueueShortcut(0x1D, 0x0D) }
+                            HudKeyChip("Zoom Out", enabled = connected) { expanded = false; releaseHudModifiers(); input.enqueueShortcut(0x1D, 0x0C) }
+                            HudKeyChip("Refresh", enabled = connected) { expanded = false; releaseHudModifiers(); input.enqueueShortcut(0x1D, 0x13) }
                         }
 
                         HorizontalDivider(color = colors.border)
@@ -509,7 +538,7 @@ internal fun MagneticEdgeHud(
 }
 
 /**
- * Sleek 40dp translucent modifier & navigation quick-bar docked directly above the soft keyboard.
+ * Compact 48dp modifier and navigation dock directly above the soft keyboard.
  * Supports sticky one-shot latching for Ctrl / Alt / Shift / Win without stealing IME focus.
  */
 @Composable
@@ -518,9 +547,10 @@ internal fun SessionImeQuickBar(
     input: RdpInputDispatcher,
     modifierState: ModifierState,
     onHideKeyboard: () -> Unit,
+    customShortcutCombos: List<CustomShortcutCombo> = AppSettingsStore.DEFAULT_CUSTOM_SHORTCUT_COMBOS,
+    enabledDockExtraKeys: List<String> = AppSettingsStore.DEFAULT_DOCK_EXTRA_KEYS,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     val colors = SDeckTheme.colors
     val latchedCtrl by modifierState.ctrlActive.collectAsState()
     val latchedAlt by modifierState.altActive.collectAsState()
@@ -528,10 +558,11 @@ internal fun SessionImeQuickBar(
     val latchedMeta by modifierState.metaActive.collectAsState()
 
     fun releaseLatched() {
-        if (latchedCtrl) { input.enqueueKey(0x1D, false); modifierState.ctrlLatched = false }
-        if (latchedAlt) { input.enqueueKey(0x38, false); modifierState.altLatched = false }
-        if (latchedShift) { input.enqueueKey(0x2A, false); modifierState.shiftLatched = false }
-        if (latchedMeta) { input.enqueueKey(0xE05B, false); modifierState.metaLatched = false }
+        if (modifierState.ctrlLatched) input.enqueueKey(0x1D, false)
+        if (modifierState.altLatched) input.enqueueKey(0x38, false)
+        if (modifierState.shiftLatched) input.enqueueKey(0x2A, false)
+        if (modifierState.metaLatched) input.enqueueKey(0xE05B, false)
+        modifierState.releaseAll()
     }
 
     DisposableEffect(visible) {
@@ -539,57 +570,175 @@ internal fun SessionImeQuickBar(
         onDispose { releaseLatched() }
     }
 
+    val primaryWide = listOf(
+        DockItem("Ctrl", DockItemType.MODIFIER, "CTRL"),
+        DockItem("Esc", DockItemType.KEY, "ESC"),
+        DockItem("Shift", DockItemType.MODIFIER, "SHIFT"),
+        DockItem("Tab", DockItemType.KEY, "TAB"),
+        DockItem("Enter", DockItemType.KEY, "ENTER"),
+        DockItem("←", DockItemType.KEY, "LEFT"),
+        DockItem("↑", DockItemType.KEY, "UP"),
+        DockItem("↓", DockItemType.KEY, "DOWN"),
+        DockItem("→", DockItemType.KEY, "RIGHT")
+    )
+    val arrowsAndAlt = listOf(
+        DockItem("←", DockItemType.KEY, "LEFT"),
+        DockItem("↑", DockItemType.KEY, "UP"),
+        DockItem("↓", DockItemType.KEY, "DOWN"),
+        DockItem("→", DockItemType.KEY, "RIGHT"),
+        DockItem("Alt", DockItemType.MODIFIER, "ALT")
+    )
+
     AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut(), modifier = modifier) {
         Surface(
-            color = colors.surfaceElevated.copy(alpha = 0.92f),
-            border = BorderStroke(0.5.dp, colors.border),
+            color = colors.surfaceElevated,
+            border = BorderStroke(1.dp, colors.border),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(40.dp)
+                .height(48.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 8.dp)
-                    .horizontalScroll(rememberScrollState())
-            ) {
-                HudLatchChip("Ctrl", latchedCtrl) {
-                    val before = modifierState.ctrlLatched
-                    val active = modifierState.tap(ModifierState.CTRL)
-                    if (!before && active) input.enqueueKey(0x1D, true) else if (before && !active) input.enqueueKey(0x1D, false)
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val wide = maxWidth >= 640.dp
+                val extraItems = enabledDockExtraKeys.distinct().mapNotNull(::dockItemForExtraKey)
+                    .filterNot { !wide && it.code == "ALT" }
+                val customItems = customShortcutCombos.take(AppSettingsStore.MAX_CUSTOM_COMBOS)
+                    .map { DockItem(it.label, DockItemType.CUSTOM, combo = it) }
+                val laterItems = extraItems + customItems
+                val slides = buildList {
+                    if (wide) {
+                        add(primaryWide)
+                    } else {
+                        add(primaryWide.take(5))
+                        add(arrowsAndAlt)
+                    }
+                    laterItems.chunked(if (wide) 6 else 5).forEach { add(it) }
                 }
-                HudLatchChip("Alt", latchedAlt) {
-                    val before = modifierState.altLatched
-                    val active = modifierState.tap(ModifierState.ALT)
-                    if (!before && active) input.enqueueKey(0x38, true) else if (before && !active) input.enqueueKey(0x38, false)
+                val pagerState = rememberPagerState(pageCount = { slides.size })
+                LaunchedEffect(slides.size) {
+                    if (pagerState.currentPage >= slides.size) pagerState.scrollToPage(slides.lastIndex.coerceAtLeast(0))
                 }
-                HudLatchChip("Shift", latchedShift) {
-                    val before = modifierState.shiftLatched
-                    val active = modifierState.tap(ModifierState.SHIFT)
-                    if (!before && active) input.enqueueKey(0x2A, true) else if (before && !active) input.enqueueKey(0x2A, false)
-                }
-                HudLatchChip("Win", latchedMeta) {
-                    val before = modifierState.metaLatched
-                    val active = modifierState.tap(ModifierState.META)
-                    if (!before && active) input.enqueueKey(0xE05B, true) else if (before && !active) input.enqueueKey(0xE05B, false)
-                }
-                HudKeyChip("Esc", true) { input.enqueueKeyStroke(0x01); releaseLatched() }
-                HudKeyChip("Tab", true) { input.enqueueKeyStroke(0x0F); releaseLatched() }
-                HudKeyChip("←", true) { input.enqueueKeyStroke(0xE04B); releaseLatched() }
-                HudKeyChip("↓", true) { input.enqueueKeyStroke(0xE050); releaseLatched() }
-                HudKeyChip("↑", true) { input.enqueueKeyStroke(0xE048); releaseLatched() }
-                HudKeyChip("→", true) { input.enqueueKeyStroke(0xE04D); releaseLatched() }
-                IconButton(onClick = { releaseLatched(); onHideKeyboard() }, modifier = Modifier.size(32.dp)) {
-                    Icon(
-                        Icons.Default.KeyboardHide,
-                        contentDescription = context.getString(R.string.toggle_keyboard),
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(18.dp)
-                    )
+                HorizontalPager(
+                    state = pagerState,
+                    userScrollEnabled = slides.size > 1,
+                    modifier = Modifier.fillMaxSize()
+                ) { page ->
+                    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                        slides[page].forEach { item ->
+                            val (active, modifierMask) = when (item.code) {
+                                "CTRL" -> latchedCtrl to ModifierState.CTRL
+                                "SHIFT" -> latchedShift to ModifierState.SHIFT
+                                "ALT" -> latchedAlt to ModifierState.ALT
+                                "WIN" -> latchedMeta to ModifierState.META
+                                else -> false to 0
+                            }
+                            DockControlButton(
+                                label = item.label,
+                                active = active,
+                                modifier = Modifier.weight(1f).fillMaxHeight().padding(horizontal = 1.dp)
+                            ) {
+                                when (item.type) {
+                                    DockItemType.MODIFIER -> {
+                                        val scan = KeyboardShortcutScancodes.modifierCode(item.code) ?: return@DockControlButton
+                                        input.enqueueKey(scan, modifierState.tap(modifierMask))
+                                    }
+                                    DockItemType.KEY -> {
+                                        KeyboardShortcutScancodes.keyCode(item.code)?.let(input::enqueueKeyStroke)
+                                        releaseLatched()
+                                    }
+                                    DockItemType.CUSTOM -> {
+                                        releaseLatched()
+                                        item.combo?.let { combo ->
+                                            input.enqueueAction {
+                                                RdpConnector.sendShortcutCombo(combo.modifiers, combo.keyCode)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
+        }
+    }
+}
+
+private enum class DockItemType { MODIFIER, KEY, CUSTOM }
+
+private data class DockItem(
+    val label: String,
+    val type: DockItemType,
+    val code: String = "",
+    val combo: CustomShortcutCombo? = null
+)
+
+private fun dockItemForExtraKey(key: String): DockItem? {
+    return when (key) {
+        "ALT" -> DockItem("Alt", DockItemType.MODIFIER, "ALT")
+        "WIN" -> DockItem("Win", DockItemType.MODIFIER, "WIN")
+        else -> {
+            val code = if (key == "DEL") "DELETE" else key
+            val scan = KeyboardShortcutScancodes.keyCode(code) ?: return null
+            DockItem(
+                label = when (code) {
+                    "BACKSPACE" -> "Bksp"
+                    "DELETE" -> "Del"
+                    "PGUP" -> "PgUp"
+                    "PGDN" -> "PgDn"
+                    else -> code
+                },
+                type = DockItemType.KEY,
+                code = code
+            ).takeIf { scan != 0 }
+        }
+    }
+}
+
+@Composable
+private fun DockControlButton(
+    label: String,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val colors = SDeckTheme.colors
+    val textMeasurer = rememberTextMeasurer()
+    Surface(
+        color = if (active) colors.textPrimary else colors.surface,
+        contentColor = if (active) colors.canvas else colors.textPrimary,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, if (active) colors.textPrimary else colors.border),
+        modifier = modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick)
+    ) {
+        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            val baseStyle = MaterialTheme.typography.labelSmall
+            val availableWidthPx = with(LocalDensity.current) { (maxWidth - 4.dp).roundToPx().coerceAtLeast(1) }
+            var fittingSize = 1f
+            var lower = 1f
+            var upper = 13f
+            repeat(10) {
+                val candidate = (lower + upper) / 2f
+                val measured = textMeasurer.measure(
+                    text = label,
+                    style = baseStyle.copy(fontSize = candidate.sp),
+                    maxLines = 1,
+                    softWrap = false,
+                    constraints = androidx.compose.ui.unit.Constraints(maxWidth = availableWidthPx)
+                )
+                if (measured.didOverflowWidth) upper = candidate else {
+                    fittingSize = candidate
+                    lower = candidate
+                }
+            }
+            Text(
+                text = label,
+                color = if (active) colors.canvas else colors.textPrimary,
+                style = baseStyle.copy(fontSize = fittingSize.sp),
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 1.dp)
+            )
         }
     }
 }
@@ -660,8 +809,8 @@ private fun HudLatchChip(label: String, active: Boolean, onClick: () -> Unit) {
     val colors = SDeckTheme.colors
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = if (active) colors.surfacePressed else colors.surface,
-        border = BorderStroke(1.dp, if (active) colors.borderFocused else colors.border),
+        color = if (active) colors.textPrimary else colors.surface,
+        border = BorderStroke(1.dp, if (active) colors.textPrimary else colors.border),
         modifier = Modifier
             .heightIn(min = 28.dp)
             .clip(RoundedCornerShape(8.dp))
@@ -670,7 +819,7 @@ private fun HudLatchChip(label: String, active: Boolean, onClick: () -> Unit) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)) {
             Text(
                 text = label,
-                color = if (active) colors.textPrimary else colors.textSecondary,
+                color = if (active) colors.canvas else colors.textSecondary,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
             )

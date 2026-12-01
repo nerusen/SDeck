@@ -43,6 +43,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onNavigateToGeneral: () -> Unit,
     onNavigateToGestureGuide: () -> Unit,
+    onNavigateToKeyboardDock: () -> Unit,
     onNavigateToDisplay: () -> Unit,
     onNavigateToGateway: () -> Unit,
     onNavigateToCredentials: () -> Unit,
@@ -139,6 +140,12 @@ fun SettingsScreen(
                     title = stringResource(R.string.settings_gesture_guide),
                     subtitle = stringResource(R.string.settings_gesture_guide_desc),
                     onClick = onNavigateToGestureGuide
+                )
+
+                SettingsCategoryCard(
+                    title = stringResource(R.string.settings_keyboard_dock),
+                    subtitle = stringResource(R.string.settings_keyboard_dock_desc),
+                    onClick = onNavigateToKeyboardDock
                 )
                 
                 SettingsCategoryCard(

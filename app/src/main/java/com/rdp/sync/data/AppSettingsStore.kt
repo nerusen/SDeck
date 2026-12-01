@@ -10,10 +10,12 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
 
 enum class AppThemeMode {
     LIGHT, DARK, SYSTEM
@@ -48,6 +50,13 @@ data class GatewayProfile(
     val password: String
 )
 
+data class CustomShortcutCombo(
+    val id: String,
+    val label: String,
+    val modifiers: List<String>,
+    val keyCode: String
+)
+
 data class AppSettings(
     val allowDisplayAutoLock: Boolean = false,
     val useUdpTransport: Boolean = true,
@@ -69,13 +78,22 @@ data class AppSettings(
     val rightClickHoldDelayMs: Int = 450,
     val lockViewportZoom: Boolean = true,
     val customTransferFolderUri: String = "",
-    val customTransferFolderPath: String = ""
+    val customTransferFolderPath: String = "",
+    val customShortcutCombos: List<CustomShortcutCombo> = AppSettingsStore.DEFAULT_CUSTOM_SHORTCUT_COMBOS,
+    val enabledDockExtraKeys: List<String> = AppSettingsStore.DEFAULT_DOCK_EXTRA_KEYS
 )
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "app_settings")
 
 class AppSettingsStore(private val context: Context) {
     private val pinnedPreferences = context.getSharedPreferences(PINNED_PREFERENCES, Context.MODE_PRIVATE)
+    private val keyboardDockPreferences = context.getSharedPreferences(KEYBOARD_DOCK_PREFERENCES, Context.MODE_PRIVATE)
+    private val _keyboardDockSettings = MutableStateFlow(readKeyboardDockSettings())
+    private val keyboardDockListener = SharedPreferences.OnSharedPreferenceChangeListener { preferences, key ->
+        if (key == CUSTOM_SHORTCUT_COMBOS || key == ENABLED_DOCK_EXTRA_KEYS) {
+            _keyboardDockSettings.value = readKeyboardDockSettings(preferences)
+        }
+    }
     private val _pinnedDeviceId = MutableStateFlow(pinnedPreferences.getLong(PINNED_DEVICE_ID, NO_PINNED_DEVICE))
     val pinnedDeviceId: StateFlow<Long> = _pinnedDeviceId
 
@@ -87,6 +105,10 @@ class AppSettingsStore(private val context: Context) {
 
     init {
         pinnedPreferences.registerOnSharedPreferenceChangeListener(pinnedListener)
+        keyboardDockPreferences.registerOnSharedPreferenceChangeListener(keyboardDockListener)
+        if (!keyboardDockPreferences.contains(CUSTOM_SHORTCUT_COMBOS)) {
+            updateCustomShortcutCombos(DEFAULT_CUSTOM_SHORTCUT_COMBOS)
+        }
     }
 
     private object Keys {
@@ -113,7 +135,7 @@ class AppSettingsStore(private val context: Context) {
         val CUSTOM_TRANSFER_FOLDER_PATH = stringPreferencesKey("custom_transfer_folder_path")
     }
 
-    val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
+    val settings: Flow<AppSettings> = combine(context.dataStore.data, _keyboardDockSettings) { prefs, dockSettings ->
         AppSettings(
             allowDisplayAutoLock = prefs[Keys.ALLOW_DISPLAY_AUTO_LOCK] ?: false,
             useUdpTransport = prefs[Keys.USE_UDP_TRANSPORT] ?: true,
@@ -153,8 +175,94 @@ class AppSettingsStore(private val context: Context) {
             rightClickHoldDelayMs = (prefs[Keys.RIGHT_CLICK_HOLD_DELAY_MS] ?: 450).coerceIn(250, 1000),
             lockViewportZoom = prefs[Keys.LOCK_VIEWPORT_ZOOM] ?: true,
             customTransferFolderUri = prefs[Keys.CUSTOM_TRANSFER_FOLDER_URI] ?: "",
-            customTransferFolderPath = prefs[Keys.CUSTOM_TRANSFER_FOLDER_PATH] ?: ""
+            customTransferFolderPath = prefs[Keys.CUSTOM_TRANSFER_FOLDER_PATH] ?: "",
+            customShortcutCombos = dockSettings.combos,
+            enabledDockExtraKeys = dockSettings.extraKeys
         )
+    }
+
+    private data class KeyboardDockSettings(
+        val combos: List<CustomShortcutCombo>,
+        val extraKeys: List<String>
+    )
+
+    private fun readKeyboardDockSettings(
+        preferences: SharedPreferences = keyboardDockPreferences
+    ): KeyboardDockSettings {
+        val combos = if (preferences.contains(CUSTOM_SHORTCUT_COMBOS)) {
+            try {
+                decodeShortcutCombos(preferences.getString(CUSTOM_SHORTCUT_COMBOS, "[]").orEmpty())
+            } catch (error: Exception) {
+                android.util.Log.w(TAG, "Could not read saved shortcut combinations", error)
+                emptyList()
+            }
+        } else DEFAULT_CUSTOM_SHORTCUT_COMBOS
+        val extraKeys = try {
+            decodeExtraKeys(preferences.getString(ENABLED_DOCK_EXTRA_KEYS, null))
+        } catch (error: Exception) {
+            android.util.Log.w(TAG, "Could not read saved keyboard dock keys", error)
+            DEFAULT_DOCK_EXTRA_KEYS
+        }
+        return KeyboardDockSettings(combos.take(MAX_CUSTOM_COMBOS), extraKeys)
+    }
+
+    private fun decodeShortcutCombos(encoded: String): List<CustomShortcutCombo> {
+        val json = JSONArray(encoded)
+        return (0 until json.length()).mapNotNull { index ->
+            val item = json.optJSONObject(index) ?: return@mapNotNull null
+            val id = item.optString("id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val label = item.optString("label").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val keyCode = item.optString("keyCode").takeIf { it in SHORTCUT_KEY_CODES } ?: return@mapNotNull null
+            val modifiersJson = item.optJSONArray("modifiers") ?: JSONArray()
+            val modifiers = (0 until modifiersJson.length())
+                .map { modifiersJson.optString(it) }
+                .filter { it in SHORTCUT_MODIFIERS }
+                .distinct()
+            CustomShortcutCombo(id, label.take(14), modifiers, keyCode)
+        }
+    }
+
+    private fun decodeExtraKeys(encoded: String?): List<String> {
+        if (encoded == null) return DEFAULT_DOCK_EXTRA_KEYS
+        val json = JSONArray(encoded)
+        return (0 until json.length()).map { json.optString(it) }
+            .filter { it in DOCK_EXTRA_KEYS }
+            .distinct()
+    }
+
+    private fun encodeShortcutCombos(combos: List<CustomShortcutCombo>): String =
+        JSONArray().apply {
+            combos.forEach { combo ->
+                put(JSONObject().apply {
+                    put("id", combo.id)
+                    put("label", combo.label)
+                    put("modifiers", JSONArray(combo.modifiers))
+                    put("keyCode", combo.keyCode)
+                })
+            }
+        }.toString()
+
+    fun updateCustomShortcutCombos(combos: List<CustomShortcutCombo>) {
+        require(combos.size <= MAX_CUSTOM_COMBOS) { "A maximum of $MAX_CUSTOM_COMBOS custom shortcuts is supported." }
+        val normalized = combos.map { combo ->
+            require(combo.id.isNotBlank()) { "A custom shortcut must have an ID." }
+            require(combo.label.isNotBlank() && combo.label.length <= 14) { "Shortcut labels must contain 1 to 14 characters." }
+            require(combo.keyCode in SHORTCUT_KEY_CODES) { "Unsupported shortcut key: ${combo.keyCode}" }
+            require(combo.modifiers.all { it in SHORTCUT_MODIFIERS }) { "Unsupported shortcut modifier." }
+            combo.copy(modifiers = combo.modifiers.distinct())
+        }
+        keyboardDockPreferences.edit()
+            .putString(CUSTOM_SHORTCUT_COMBOS, encodeShortcutCombos(normalized))
+            .apply()
+        _keyboardDockSettings.value = readKeyboardDockSettings()
+    }
+
+    fun updateEnabledDockExtraKeys(keys: List<String>) {
+        require(keys.all { it in DOCK_EXTRA_KEYS }) { "Unsupported keyboard dock key." }
+        keyboardDockPreferences.edit()
+            .putString(ENABLED_DOCK_EXTRA_KEYS, JSONArray(keys.distinct()).toString())
+            .apply()
+        _keyboardDockSettings.value = readKeyboardDockSettings()
     }
     
     private fun encodePresetList(presets: List<ResolutionPreset>): String {
@@ -306,6 +414,31 @@ class AppSettingsStore(private val context: Context) {
     }
 
     companion object {
+        const val MAX_CUSTOM_COMBOS = 6
+        val DEFAULT_CUSTOM_SHORTCUT_COMBOS = listOf(
+            CustomShortcutCombo("default-ctrl-shift-v", "Ctrl+Shift+V", listOf("CTRL", "SHIFT"), "V"),
+            CustomShortcutCombo("default-ctrl-c", "Ctrl+C", listOf("CTRL"), "C"),
+            CustomShortcutCombo("default-ctrl-v", "Ctrl+V", listOf("CTRL"), "V")
+        )
+        val DEFAULT_DOCK_EXTRA_KEYS = listOf("ALT", "WIN", "BACKSPACE", "DELETE", "HOME", "END", "PGUP", "PGDN")
+        val SHORTCUT_MODIFIERS = setOf("CTRL", "SHIFT", "ALT", "WIN")
+        val SHORTCUT_KEY_CODES = buildSet {
+            addAll(('A'..'Z').map { it.toString() })
+            addAll(('0'..'9').map { it.toString() })
+            addAll((1..12).map { "F$it" })
+            addAll(listOf(
+                "ENTER", "TAB", "ESC", "SPACE", "BACKSPACE", "DELETE", "INSERT",
+                "LEFT", "UP", "DOWN", "RIGHT", "HOME", "END", "PGUP", "PGDN"
+            ))
+        }
+        val DOCK_EXTRA_KEYS = setOf(
+            "ALT", "WIN", "BACKSPACE", "DELETE", "HOME", "END", "PGUP", "PGDN"
+        ) + (1..12).map { "F$it" }
+
+        private const val TAG = "AppSettingsStore"
+        private const val KEYBOARD_DOCK_PREFERENCES = "keyboard_dock_settings"
+        private const val CUSTOM_SHORTCUT_COMBOS = "custom_shortcut_combos"
+        private const val ENABLED_DOCK_EXTRA_KEYS = "enabled_dock_extra_keys"
         const val NO_PINNED_DEVICE = -1L
         private const val PINNED_PREFERENCES = "pinned_connection"
         private const val PINNED_DEVICE_ID = "pinned_device_id"

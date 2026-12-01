@@ -526,6 +526,29 @@ object RdpConnector {
 
     fun sendKeyEvent(keyCode: Int, down: Int): Int = safeNative("sendKeyEvent", -1) { nativeSendKeyEvent(keyCode, down) }
 
+    fun sendShortcutCombo(modifiers: List<String>, keyCode: String): Int {
+        val modifierScancodes = KeyboardShortcutScancodes.orderedModifiers(modifiers) ?: return -1
+        val targetScancode = KeyboardShortcutScancodes.keyCode(keyCode) ?: return -1
+        var result = 0
+        modifierScancodes.forEach { scan ->
+            if (sendKeyEvent(scan, 1) != 0) result = -1
+        }
+        var targetPressed = false
+        try {
+            if (sendKeyEvent(targetScancode, 1) != 0) result = -1 else targetPressed = true
+            Thread.sleep(15)
+        } catch (interrupted: InterruptedException) {
+            Thread.currentThread().interrupt()
+            result = -1
+        } finally {
+            if (targetPressed && sendKeyEvent(targetScancode, 0) != 0) result = -1
+            modifierScancodes.asReversed().forEach { scan ->
+                if (sendKeyEvent(scan, 0) != 0) result = -1
+            }
+        }
+        return result
+    }
+
     fun isPeerUnix(): Boolean = safeNative("getPeerOsMajor", 0) { nativeGetPeerOsMajor() } == 0x0004
 
     fun sendTextInput(text: String): Int {
