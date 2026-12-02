@@ -63,6 +63,7 @@ internal fun FloatingCustomKeyBar(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val parentWidthPx = constraints.maxWidth
         val parentHeightPx = constraints.maxHeight
+        val parentMaxWidth = maxWidth
         LaunchedEffect(visible, parentWidthPx, parentHeightPx, cardSize) {
             if (visible) {
                 offsetX = clampFloatingKeyOffset(offsetX, parentWidthPx, cardSize.width)
@@ -87,7 +88,7 @@ internal fun FloatingCustomKeyBar(
                     color = colors.surfaceElevated,
                     border = BorderStroke(1.dp, colors.border),
                     shadowElevation = 4.dp,
-                    modifier = Modifier.widthIn(max = maxWidth)
+                    modifier = Modifier.widthIn(max = parentMaxWidth)
                 ) {
                     Column(
                         Modifier.padding(5.dp),
