@@ -36,6 +36,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -59,6 +61,12 @@ import kotlin.math.roundToInt
 private const val FLOATING_KEY_BAR_AUTO_HIDE_DELAY_MS = 5_000L
 private val floatingKeyButtonSize = 32.dp
 
+private class FloatingKeyBarLayoutInfo {
+    var parentCoordinates: LayoutCoordinates? = null
+    var handleCoordinates: LayoutCoordinates? = null
+    var contentSize: IntSize = IntSize.Zero
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun FloatingCustomKeyBar(
@@ -80,6 +88,7 @@ internal fun FloatingCustomKeyBar(
     var offsetX by remember { mutableFloatStateOf(with(density) { 16.dp.toPx() }) }
     var offsetY by remember { mutableFloatStateOf(with(density) { 72.dp.toPx() }) }
     var cardSize by remember { mutableStateOf(IntSize.Zero) }
+    val layoutInfo = remember { FloatingKeyBarLayoutInfo() }
     val combos = customShortcutCombos.take(AppSettingsStore.MAX_CUSTOM_COMBOS)
     val toggleDescription = stringResource(R.string.floating_custom_keys_toggle_description)
 
@@ -101,7 +110,11 @@ internal fun FloatingCustomKeyBar(
         }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { layoutInfo.parentCoordinates = it }
+    ) {
         val parentWidthPx = constraints.maxWidth
         val parentHeightPx = constraints.maxHeight
         val parentMaxWidth = maxWidth
@@ -120,6 +133,7 @@ internal fun FloatingCustomKeyBar(
                     }
                     .onSizeChanged { size ->
                         cardSize = size
+                        layoutInfo.contentSize = size
                         offsetX = clampFloatingKeyOffset(offsetX, parentWidthPx, size.width)
                         offsetY = clampFloatingKeyOffset(offsetY, parentHeightPx, size.height)
                     }
@@ -138,11 +152,18 @@ internal fun FloatingCustomKeyBar(
                             border = BorderStroke(1.dp, colors.border),
                             modifier = Modifier
                                 .size(floatingKeyButtonSize)
-                                .pointerInput(parentWidthPx, parentHeightPx, cardSize, touchSlop) {
+                                .onGloballyPositioned { layoutInfo.handleCoordinates = it }
+                                .pointerInput(parentWidthPx, parentHeightPx) {
                                     awaitEachGesture {
                                         val down = awaitFirstDown(requireUnconsumed = false)
                                         val startX = offsetX
                                         val startY = offsetY
+                                        val parentCoordinates = checkNotNull(layoutInfo.parentCoordinates)
+                                        val handleCoordinates = checkNotNull(layoutInfo.handleCoordinates)
+                                        val downPosition = parentCoordinates.localPositionOf(
+                                            handleCoordinates,
+                                            down.position
+                                        )
                                         var dragging = false
                                         var pointerPressed = true
                                         handlePressed = true
@@ -152,7 +173,15 @@ internal fun FloatingCustomKeyBar(
                                             while (pointerPressed) {
                                                 val change = awaitPointerEvent().changes
                                                     .firstOrNull { it.id == down.id } ?: break
-                                                val totalDelta = change.position - down.position
+                                                val currentParentCoordinates =
+                                                    checkNotNull(layoutInfo.parentCoordinates)
+                                                val currentHandleCoordinates =
+                                                    checkNotNull(layoutInfo.handleCoordinates)
+                                                val currentPosition = currentParentCoordinates.localPositionOf(
+                                                    currentHandleCoordinates,
+                                                    change.position
+                                                )
+                                                val totalDelta = currentPosition - downPosition
                                                 if (!dragging && totalDelta.getDistance() >= touchSlop) {
                                                     dragging = true
                                                 }
@@ -160,12 +189,12 @@ internal fun FloatingCustomKeyBar(
                                                     offsetX = clampFloatingKeyOffset(
                                                         startX + totalDelta.x,
                                                         parentWidthPx,
-                                                        cardSize.width
+                                                        layoutInfo.contentSize.width
                                                     )
                                                     offsetY = clampFloatingKeyOffset(
                                                         startY + totalDelta.y,
                                                         parentHeightPx,
-                                                        cardSize.height
+                                                        layoutInfo.contentSize.height
                                                     )
                                                     lastInteractionTick++
                                                 }
