@@ -352,9 +352,6 @@ static UINT ready_callback(CliprdrClientContext* c,const CLIPRDR_MONITOR_READY* 
 static UINT formats_callback(CliprdrClientContext* c,const CLIPRDR_FORMAT_LIST* f) {
     RdpTransfer* t=transfer_from(c);if(!t||!f)return ERROR_INVALID_PARAMETER;
     atomic_fetch_add(&t->cliprdr_rx,1);
-    pthread_mutex_lock(&t->mutex);
-    if(t->receive_token)clear_receive(t,TF_STALE);
-    pthread_mutex_unlock(&t->mutex);
     int has_unicode=0,has_text=0;
     uint32_t file_format=0;
     if(f->numFormats<=256&&(!f->numFormats||f->formats))for(UINT32 i=0;i<f->numFormats;i++) {
@@ -364,6 +361,11 @@ static UINT formats_callback(CliprdrClientContext* c,const CLIPRDR_FORMAT_LIST* 
         if(f->formats[i].formatId>=0xc000U && f->formats[i].formatName &&
            !strcasecmp(f->formats[i].formatName,"FileGroupDescriptorW"))
             file_format=f->formats[i].formatId;
+    }
+    if(file_format) {
+        pthread_mutex_lock(&t->mutex);
+        if(t->receive_token)clear_receive(t,TF_STALE);
+        pthread_mutex_unlock(&t->mutex);
     }
     CLIPRDR_FORMAT_LIST_RESPONSE response={.common={.msgFlags=CB_RESPONSE_OK}};
     UINT rc=c->ClientFormatListResponse(c,&response);
