@@ -77,6 +77,8 @@ object RdpConnector {
     external fun nativeGetCertificateChallenge(): Array<String>?
     external fun nativeDisconnect(): Int
     external fun nativeIsConnected(): Boolean
+    external fun nativeHasConnected(): Boolean
+    external fun nativeConnectFinished(): Boolean
     external fun nativeGetStatus(): String
     external fun nativeGetDiag(): String
     external fun nativeSetLibDir(path: String)
@@ -163,8 +165,7 @@ object RdpConnector {
         return "0x%08X%s".format(code, if (reason.isBlank()) "" else " · $reason")
     }
 
-    fun disconnectErrorCodeCaption(): String =
-        lastDisconnectErrorCode?.let { "0x%08X".format(it) }.orEmpty()
+    fun disconnectErrorCodeCaption(): String = disconnectInfo()
 
     /** FreeRDP/WinPR requires a writable HOME even on Android before context creation. */
     @Synchronized fun initialize(context: Context): Boolean {
@@ -365,6 +366,9 @@ object RdpConnector {
     }
 
     fun isConnected(): Boolean = safeNative("isConnected", false) { nativeIsConnected() }
+    fun hasConnected(): Boolean = safeNative("hasConnected", false) { nativeHasConnected() }
+    fun connectFinished(): Boolean = safeNative("connectFinished", false) { nativeConnectFinished() }
+    fun hasRenderedFrame(): Boolean = safeNative("getFrameId", 0L) { nativeGetFrameId() } > 0L
 
     fun sendPointerEvent(x: Int, y: Int, button: Int): Int = safeNative("sendPointerEvent", -1) { nativeSendPointerEvent(x, y, button) }
     fun sendMouseMove(x: Int, y: Int, button: Int): Int = safeNative("sendMouseMove", -1) { nativeSendMouseMove(x, y, button) }

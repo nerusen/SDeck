@@ -98,9 +98,11 @@ typedef struct { InputKind kind; int x, y, code, action; } InputCommand;
 struct RdpSession {
     pthread_mutex_t mutex;
     pthread_mutex_t channel_mutex;
-    atomic_int connected, terminating, surface_available;
+    atomic_int connected, ever_connected, connect_finished, terminating, surface_available;
     char status[1024], last_error[4096], diag[4096];
     UINT32 disconnect_error_code;
+    UINT32 disconnect_error_info;
+    int disconnect_ultimatum;
     char disconnect_error_reason[256];
     int fb_width, fb_height;
     size_t fb_size;

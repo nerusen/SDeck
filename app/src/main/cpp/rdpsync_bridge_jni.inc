@@ -1,7 +1,38 @@
-static void notify_disconnected(RdpSession* s, UINT32 error_code, const char* reason, BOOL unexpected) {
+static UINT32 get_protocol_error_info(UINT32 error_code) {
+    if (GET_FREERDP_ERROR_CLASS(error_code) == FREERDP_ERROR_ERRINFO_CLASS)
+        return GET_FREERDP_ERROR_TYPE(error_code);
+    return ERRINFO_NONE;
+}
+
+static void get_disconnect_details(freerdp* instance, UINT32* error_code,
+                                   UINT32* error_info, int* disconnect_ultimatum,
+                                   char* detail, size_t detail_size) {
+    *error_code = freerdp_get_last_error(instance->context);
+    *error_info = get_protocol_error_info(*error_code);
+    *disconnect_ultimatum = instance->context->disconnectUltimatum;
+    const char* error_text = freerdp_get_last_error_string(*error_code);
+    if (*error_info != ERRINFO_NONE) {
+        const char* error_info_text = freerdp_get_error_info_string(*error_info);
+        snprintf(detail, detail_size,
+            "FreeRDP=0x%08x (%s); ErrorInfo=0x%08x (%s); DisconnectUltimatum=%d",
+            (unsigned)*error_code, error_text ? error_text : "unknown",
+            (unsigned)*error_info, error_info_text ? error_info_text : "unknown",
+            *disconnect_ultimatum);
+    } else {
+        snprintf(detail, detail_size,
+            "FreeRDP=0x%08x (%s); ErrorInfo=none; DisconnectUltimatum=%d",
+            (unsigned)*error_code, error_text ? error_text : "unknown",
+            *disconnect_ultimatum);
+    }
+}
+
+static void notify_disconnected(RdpSession* s, UINT32 error_code, UINT32 error_info,
+                               int disconnect_ultimatum, const char* reason, BOOL unexpected) {
     const char* detail = (reason && reason[0]) ? reason : "No FreeRDP reason reported";
     pthread_mutex_lock(&s->mutex);
     s->disconnect_error_code = error_code;
+    s->disconnect_error_info = error_info;
+    s->disconnect_ultimatum = disconnect_ultimatum;
     snprintf(s->disconnect_error_reason, sizeof(s->disconnect_error_reason), "%s", detail);
     if (unexpected) {
         if (s->last_error[0] && !strstr(s->last_error, "0x")) {
@@ -17,7 +48,9 @@ static void notify_disconnected(RdpSession* s, UINT32 error_code, const char* re
     pthread_mutex_unlock(&s->mutex);
 
     char line[384];
-    snprintf(line, sizeof(line), "disconnect-error=0x%08x reason=%s", (unsigned)error_code, detail);
+    snprintf(line, sizeof(line),
+        "disconnect-error=0x%08x errinfo=0x%08x disconnect-ultimatum=%d reason=%s",
+        (unsigned)error_code, (unsigned)error_info, disconnect_ultimatum, detail);
     s_diag(s, line);
     if (!unexpected || !s->java_vm || !s->java_connector || !s->disconnected_callback) return;
 
@@ -53,16 +86,21 @@ static void* thread_fn(void* arg) {
     }
     s_diag(s, "certificate=context-ready");
     if (!freerdp_connect(instance)) {
-        const UINT32 error = freerdp_get_last_error(instance->context);
+        UINT32 error = 0, error_info = ERRINFO_NONE;
+        int disconnect_ultimatum = -1;
+        char disconnect_details[384];
+        get_disconnect_details(instance, &error, &error_info, &disconnect_ultimatum,
+            disconnect_details, sizeof(disconnect_details));
         pthread_mutex_lock(&s->mutex);
         const int certificate_denial = s->certificate_challenge || s->last_error[0];
         pthread_mutex_unlock(&s->mutex);
-        notify_disconnected(s, error, freerdp_get_last_error_string(error),
+        notify_disconnected(s, error, error_info, disconnect_ultimatum, disconnect_details,
             !atomic_load(&s->terminating) && !certificate_denial);
         if (!atomic_load(&s->terminating) && !certificate_denial)
-            s_error(s, "FreeRDP 连接失败 [0x%08x]: %s", error, freerdp_get_last_error_string(error));
+            s_error(s, "FreeRDP 连接失败 [0x%08x]: %s", error, disconnect_details);
         goto done;
     }
+    atomic_store(&s->ever_connected, 1);
     atomic_store(&s->connected, 1);
     s_status(s, "已连接");
     while (!atomic_load(&s->terminating) &&
@@ -75,13 +113,20 @@ static void* thread_fn(void* arg) {
         if (!rdpsync_drive_pump(s->drive, instance)) { s_error(s, "共享空间通道发送失败"); break; }
         HANDLE handles[MAXIMUM_WAIT_OBJECTS] = {0};
         DWORD count = freerdp_get_event_handles(instance->context, handles, MAXIMUM_WAIT_OBJECTS - 1);
-        if (!count) { s_error(s, "连接中断"); break; }
+        if (!count) { s_diag(s, "connection=event-handles-empty"); s_error(s, "连接中断"); break; }
         handles[count++] = s->wake_event;
         const DWORD status = WaitForMultipleObjects(count, handles, FALSE, 100);
         if (atomic_load(&s->terminating)) break;
-        if (status == WAIT_FAILED) { s_error(s, "连接事件等待失败"); break; }
+        if (status == WAIT_FAILED) {
+            s_diag(s, "connection=event-wait-failed");
+            s_error(s, "连接事件等待失败");
+            break;
+        }
         if (status != WAIT_TIMEOUT && !freerdp_check_event_handles(instance->context)) {
-            if (!freerdp_shall_disconnect_context(instance->context)) {
+            const BOOL shall_disconnect = freerdp_shall_disconnect_context(instance->context);
+            s_diag(s, shall_disconnect ? "connection=freerdp-disconnect-signaled" :
+                "connection=event-handles-failed");
+            if (!shall_disconnect) {
                 const UINT32 err = freerdp_get_last_error(instance->context);
                 char diag_line[96];
                 snprintf(diag_line, sizeof(diag_line), "disconnect-error=0x%08x", (unsigned)err);
@@ -96,11 +141,18 @@ static void* thread_fn(void* arg) {
             }
             break;
         }
-        if (freerdp_shall_disconnect_context(instance->context)) break;
+        if (freerdp_shall_disconnect_context(instance->context)) {
+            s_diag(s, "connection=freerdp-shall-disconnect");
+            break;
+        }
     }
-    const UINT32 errInfo = freerdp_get_last_error(instance->context);
-    if (errInfo == ERRINFO_LOGOFF_BY_USER || errInfo == ERRINFO_RPC_INITIATED_DISCONNECT ||
-        errInfo == ERRINFO_RPC_INITIATED_LOGOFF) {
+    UINT32 last_error = 0, error_info = ERRINFO_NONE;
+    int disconnect_ultimatum = -1;
+    char disconnect_details[384];
+    get_disconnect_details(instance, &last_error, &error_info, &disconnect_ultimatum,
+        disconnect_details, sizeof(disconnect_details));
+    if (error_info == ERRINFO_LOGOFF_BY_USER || error_info == ERRINFO_RPC_INITIATED_DISCONNECT ||
+        error_info == ERRINFO_RPC_INITIATED_LOGOFF) {
         pthread_mutex_lock(&s->mutex);
         s->intentional_server_logoff = 1;
         snprintf(s->last_error, sizeof(s->last_error), "Server signed out of the session");
@@ -108,14 +160,15 @@ static void* thread_fn(void* arg) {
         pthread_mutex_unlock(&s->mutex);
         s_diag(s, "disconnect=server-signout-intentional");
     }
-    const BOOL intentional_logoff = errInfo == ERRINFO_LOGOFF_BY_USER ||
-        errInfo == ERRINFO_RPC_INITIATED_DISCONNECT || errInfo == ERRINFO_RPC_INITIATED_LOGOFF;
-    notify_disconnected(s, errInfo, freerdp_get_last_error_string(errInfo),
+    const BOOL intentional_logoff = error_info == ERRINFO_LOGOFF_BY_USER ||
+        error_info == ERRINFO_RPC_INITIATED_DISCONNECT || error_info == ERRINFO_RPC_INITIATED_LOGOFF;
+    notify_disconnected(s, last_error, error_info, disconnect_ultimatum, disconnect_details,
         !intentional_logoff && !atomic_load(&s->terminating));
     /* Best effort if transport still exists; no claim of delivery after network loss. */
     release_remote_inputs(s);
     freerdp_disconnect(instance);
 done:
+    atomic_store(&s->connect_finished, 1);
     atomic_store(&s->connected, 0);
     pthread_mutex_lock(&s->mutex);
     s->command_count = 0; s->resize_pending = 0; s->touch_available = 0;
@@ -241,7 +294,8 @@ JNIEXPORT jboolean JNICALL Java_com_rdp_sync_network_RdpConnector_nativeCheckRun
             probe->text_bridge_enabled = text_enabled;
             pthread_mutex_init(&probe->mutex, NULL);
             pthread_mutex_init(&probe->channel_mutex, NULL);
-            atomic_init(&probe->connected, 0); atomic_init(&probe->terminating, 0);
+            atomic_init(&probe->connected, 0); atomic_init(&probe->ever_connected, 0);
+            atomic_init(&probe->connect_finished, 0); atomic_init(&probe->terminating, 0);
             failed = "FreeRDP 上下文";
             freerdp* instance = rdpsync_create_instance(probe, client_ctx_new);
             probe->instance = instance;
@@ -370,7 +424,8 @@ static jint rdpsync_native_connect(
     if (!session) goto failure;
     pthread_mutex_init(&session->mutex, NULL);
     pthread_mutex_init(&session->channel_mutex, NULL);
-    atomic_init(&session->connected, 0); atomic_init(&session->terminating, 0);
+    atomic_init(&session->connected, 0); atomic_init(&session->ever_connected, 0);
+    atomic_init(&session->connect_finished, 0); atomic_init(&session->terminating, 0);
     atomic_init(&session->surface_available, 1);
     session->rtt_ms = -1; session->bandwidth_kbps = -1;
     session->disp_state = compatibility ? -1 : 0;
@@ -445,6 +500,9 @@ static jint rdpsync_native_connect(
     if (!session->instance) { session_destroy(session); goto failure; }
     const char* invariant = certificate_context_failure(session->instance, session, 0);
     if (invariant) { failure_stage = invariant; session_destroy(session); goto failure; }
+    session->disconnect_error_info = ERRINFO_NONE;
+    session->disconnect_ultimatum = -1;
+    session->instance->context->disconnectUltimatum = -1;
     s_diag(session, "certificate=allocation-binding-ready");
     rdpSettings* settings = session->instance->context->settings;
     failure_stage = "连接与安全设置";
@@ -623,6 +681,20 @@ JNIEXPORT jboolean JNICALL Java_com_rdp_sync_network_RdpConnector_nativeIsConnec
     pthread_mutex_unlock(&g_lock);
     return connected ? JNI_TRUE : JNI_FALSE;
 }
+JNIEXPORT jboolean JNICALL Java_com_rdp_sync_network_RdpConnector_nativeHasConnected(JNIEnv* e,jobject o) {
+    (void)e; (void)o;
+    pthread_mutex_lock(&g_lock);
+    const int connected = g_session && atomic_load(&g_session->ever_connected);
+    pthread_mutex_unlock(&g_lock);
+    return connected ? JNI_TRUE : JNI_FALSE;
+}
+JNIEXPORT jboolean JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnectFinished(JNIEnv* e,jobject o) {
+    (void)e; (void)o;
+    pthread_mutex_lock(&g_lock);
+    const int finished = g_session && atomic_load(&g_session->connect_finished);
+    pthread_mutex_unlock(&g_lock);
+    return finished ? JNI_TRUE : JNI_FALSE;
+}
 JNIEXPORT jstring JNICALL Java_com_rdp_sync_network_RdpConnector_nativeGetStatus(JNIEnv* e,jobject o) {
     (void)o;
     char text[4096] = "未连接";
@@ -652,11 +724,12 @@ JNIEXPORT jstring JNICALL Java_com_rdp_sync_network_RdpConnector_nativeGetDiag(J
             snprintf(cliprdr_line, sizeof(cliprdr_line), "cliprdr=%s\n",
                 cliprdr[0] == 1 ? "waiting" : "disabled");
         pthread_mutex_lock(&s->mutex);
-        snprintf(text, sizeof(text), "%s%sdisconnect-error=0x%08x reason=%s\nserver-logoff=%s\nrdpei=%s\ndisplay-state=%d\nframe=%dx%d\n"
+        snprintf(text, sizeof(text), "%s%sdisconnect-error=0x%08x errinfo=0x%08x disconnect-ultimatum=%d reason=%s\nserver-logoff=%s\nrdpei=%s\ndisplay-state=%d\nframe=%dx%d\n"
                  "rtt-ms=%lld\nbandwidth-kbps=%lld\ninput-queue-drops=%lld\n"
                  "mouse-input-move=%lld button=%lld wheel=%lld failures=%lld last-flags=0x%04x last-result=%d last-position=%u,%u\n"
                  "gfx=%s\ngfx-last-codec=%d\ngfx-decoded-commands=%lld\n",
                  s->diag, cliprdr_line, (unsigned)s->disconnect_error_code,
+                 (unsigned)s->disconnect_error_info, s->disconnect_ultimatum,
                  s->disconnect_error_reason[0] ? s->disconnect_error_reason : "not-recorded",
                  s->intentional_server_logoff ? "intentional" : "false",
                  s->touch_available ? "connected" : "not-negotiated", s->disp_state,

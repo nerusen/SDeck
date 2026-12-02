@@ -146,6 +146,15 @@ import com.rdp.sync.database.DeviceDatabase
 // Prevent a canceled screen's asynchronous teardown from disconnecting its successor.
 private val sessionOwnership = Mutex()
 
+private data class SessionConnectionSnapshot(
+    val status: String,
+    val connected: Boolean,
+    val certificateChallenge: CertificateChallenge?,
+    val everConnected: Boolean,
+    val connectFinished: Boolean,
+    val hasRenderedFrame: Boolean
+)
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode = SharedDriveMode.OFF, onBack: () -> Unit) {
@@ -279,6 +288,9 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     var autoReconnectActive by remember(endpoint, credentialsUnavailable) { mutableStateOf(false) }
     var autoReconnectAttempts by remember(endpoint, credentialsUnavailable) { mutableIntStateOf(0) }
     var reconnectErrorCaption by remember(endpoint, credentialsUnavailable) { mutableStateOf("") }
+    var hasEverConnected by remember(endpoint, credentialsUnavailable) { mutableStateOf(false) }
+    var hasEverRenderedFrame by remember(endpoint, credentialsUnavailable) { mutableStateOf(false) }
+    var foregroundServiceStarted by remember(endpoint, credentialsUnavailable) { mutableStateOf(false) }
     var desktopView by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf<RdpDesktopView?>(null) }
     var transferController by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf<TransferController?>(null) }
     var transferSetupError by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf("") }
@@ -446,7 +458,6 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 val connectionPassword = device.password
                 val connectionDomain = device.domain
                 val initialHardwareDecode = latestSettings.hardwareDecode
-                var previouslyConnected = false
                 suspend fun connect(touch: Boolean, compatibility: Boolean, hwDecode: Boolean = initialHardwareDecode) = withContext(Dispatchers.IO) {
                     attemptDriveGrant.connect { grantedMode ->
                         val connected = RdpConnector.connectDevice(
@@ -481,13 +492,25 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 var hwFallbackRetried = false
                 var transferSetupTried = false
                 while (isActive) {
-                    val snapshot = withContext(Dispatchers.IO) { Triple(RdpConnector.getStatus(), RdpConnector.isConnected(), RdpConnector.certificateChallenge()) }
-                    status = snapshot.first
+                    val snapshot = withContext(Dispatchers.IO) {
+                        SessionConnectionSnapshot(
+                            status = RdpConnector.getStatus(),
+                            connected = RdpConnector.isConnected(),
+                            certificateChallenge = RdpConnector.certificateChallenge(),
+                            everConnected = RdpConnector.hasConnected(),
+                            connectFinished = RdpConnector.connectFinished(),
+                            hasRenderedFrame = RdpConnector.hasRenderedFrame()
+                        )
+                    }
+                    status = snapshot.status
+                    if (snapshot.connected || snapshot.everConnected) hasEverConnected = true
+                    if (snapshot.hasRenderedFrame) hasEverRenderedFrame = true
+                    if (snapshot.connectFinished) connecting = false
                     val wasConnected = isConnected
                     if (input.overloadCount > 0) inputWarning = context.getString(R.string.input_busy)
                     if (input.failedTextSends > 0) inputWarning = context.getString(R.string.text_interrupted)
                     if (input.failedInputSendCount > 0) inputWarning = context.getString(R.string.input_send_failed)
-                    isConnected = snapshot.second
+                    isConnected = snapshot.connected
                     if (wasConnected && !isConnected) desktopView?.clearFrame()
                     sharedDriveState = withContext(Dispatchers.IO) { RdpConnector.sharedDriveState() }
                     if (isConnected) {
@@ -497,7 +520,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                         pipDesktopWidth = dimensions.first.coerceIn(100, 7680)
                         pipDesktopHeight = dimensions.second.coerceIn(100, 7680)
                     }
-                    val challenge = snapshot.third
+                    val challenge = snapshot.certificateChallenge
                     if (challenge != null) {
                         autoReconnectActive = false
                         connecting = false
@@ -506,16 +529,15 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                         else if (pendingTrust == null && challenge.generation != dismissedCertificateGeneration && trustGuard.isActive()) pendingTrust = proposal
                     }
                     if (isConnected) {
-                        val firstConnection = !previouslyConnected
-                        previouslyConnected = true
                         autoReconnectActive = false
                         autoReconnectAttempts = 0
                         reconnectErrorCaption = ""
                         connecting = false
                         peerIsUnix = withContext(Dispatchers.IO) { RdpConnector.isPeerUnix() }
                         // Task 2: Start foreground service on first successful connection
-                        if (firstConnection) {
+                        if (!foregroundServiceStarted) {
                             RdpSessionForegroundService.start(context.applicationContext, device.name)
+                            foregroundServiceStarted = true
                         }
                         val display = withContext(Dispatchers.IO) {
                             RdpConnector.updateDisplay()
@@ -550,8 +572,14 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                         if (intentionalDisconnect) autoReconnectActive = false
                         val certificateFailure = status.contains("证书") ||
                             status.contains("certificate", ignoreCase = true)
-                        if (!connecting && challenge == null && !certificateFailure &&
-                            !intentionalDisconnect && !userRequestedDisconnect) {
+                        if (shouldAutomaticallyReconnect(
+                                hasRenderedDesktopFrame = hasEverRenderedFrame,
+                                connecting = connecting,
+                                certificateChallengePending = challenge != null,
+                                certificateFailure = certificateFailure,
+                                intentionalDisconnect = intentionalDisconnect,
+                                userRequestedDisconnect = userRequestedDisconnect
+                            )) {
                             connecting = false
                             reconnectErrorCaption = RdpConnector.disconnectErrorCodeCaption()
                             autoReconnectActive = true
@@ -571,7 +599,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                         }
                     }
                     // Retain the existing, narrowly scoped RDPEI activation compatibility retry.
-                    if (challenge == null && !isConnected && !previouslyConnected && !compatibilityRetried &&
+                    if (challenge == null && !isConnected && !hasEverConnected && !compatibilityRetried &&
                         (status.contains("0x0002001c", ignoreCase = true) || status.contains("Timeout waiting for activation", ignoreCase = true))) {
                         if (permitsAutomaticActivationRetry(connectionSharedDriveMode)) {
                             compatibilityRetried = true
