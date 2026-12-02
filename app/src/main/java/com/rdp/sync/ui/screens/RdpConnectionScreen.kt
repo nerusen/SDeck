@@ -1326,6 +1326,7 @@ private fun ConnectionLoadingOverlay(
         }
     ) {
         val landscape = maxWidth > maxHeight
+        val viewportWidth = maxWidth
         val logoSize = if (landscape) {
             (maxHeight * 0.38f).coerceIn(130.dp, 200.dp)
         } else {
@@ -1409,7 +1410,7 @@ private fun ConnectionLoadingOverlay(
                 .background(Color.Black.copy(alpha = 0.24f))
                 .padding(horizontal = 6.dp, vertical = 4.dp)
 
-            if (maxWidth < 480.dp) {
+            if (viewportWidth < 480.dp) {
                 Text(
                     copyright,
                     modifier = Modifier
