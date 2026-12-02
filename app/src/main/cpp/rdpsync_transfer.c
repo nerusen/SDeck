@@ -52,7 +52,7 @@ struct RdpTransfer {
     int file_only_blocked, peer_is_xrdp;
     pthread_cond_t text_cond;
     int text_cond_ready, advertise_text;
-    uint64_t text_offer_seq, text_sent_seq, text_ack_seq, text_nack_seq, text_served_seq;
+    uint64_t text_offer_seq, text_sent_seq, text_ack_seq, text_nack_seq, text_served_seq, text_cancel_seq;
     size_t text_utf8_len, text_utf16_len;
     uint8_t text_utf8[RDPSYNC_TEXT_OFFER_MAX_UTF8];
     uint8_t text_utf16[RDPSYNC_TEXT_OFFER_MAX_UTF16];
@@ -677,7 +677,13 @@ int64_t rdpsync_transfer_offer(RdpTransfer* t,uint64_t gen,const RdpTransferFile
     int copies[RDPSYNC_TRANSFER_FILES];for(size_t i=0;i<RDPSYNC_TRANSFER_FILES;i++)copies[i]=-1;
     for(size_t i=0;i<count;i++){struct stat st;int flags=fcntl(fds[i],F_GETFL);if(flags<0||(flags&O_ACCMODE)!=O_RDONLY||fstat(fds[i],&st)||!S_ISREG(st.st_mode)||st.st_size<0||(uint64_t)st.st_size!=files[i].size)goto invalid;copies[i]=fcntl(fds[i],F_DUPFD_CLOEXEC,0);if(copies[i]<0)goto invalid;}
     pthread_mutex_lock(&t->mutex);int64_t result=t->generation!=gen?TF_STALE:t->capability!=1?TF_UNAVAILABLE:total>t->send_remaining?TF_QUOTA:(t->ever_offered&&!t->peer_lock)?TF_RECONNECT_REQUIRED:(t->lock_count||t->active_reads)?TF_BUSY:0;
-    if(!result){uint64_t token=token_new();if(!token)result=TF_INVALID;else{close_offer(t);memcpy(t->offered,files,count*sizeof(*files));memcpy(t->fds,copies,count*sizeof(int));t->offer_count=count;t->offer_token=token;t->require_lock=t->ever_offered;t->ever_offered=1;t->served_bytes=0;t->error=0;t->advertise=1;result=(int64_t)token;}}
+    if(!result){uint64_t token=token_new();if(!token)result=TF_INVALID;else{
+        close_offer(t);
+        t->text_cancel_seq=t->text_offer_seq;
+        if(t->text_ack_seq<t->text_offer_seq)t->text_nack_seq=t->text_offer_seq;
+        t->text_utf8_len=0;t->text_utf16_len=0;t->advertise_text=0;
+        if(t->text_cond_ready)pthread_cond_broadcast(&t->text_cond);
+        memcpy(t->offered,files,count*sizeof(*files));memcpy(t->fds,copies,count*sizeof(int));t->offer_count=count;t->offer_token=token;t->require_lock=t->ever_offered;t->ever_offered=1;t->served_bytes=0;t->error=0;t->advertise=1;result=(int64_t)token;}}
     pthread_mutex_unlock(&t->mutex);if(result>0)return result;
     for(size_t i=0;i<count;i++)if(copies[i]>=0)close(copies[i]);return result;
 invalid:for(size_t i=0;i<count;i++)if(copies[i]>=0)close(copies[i]);return TF_INVALID;
@@ -738,7 +744,7 @@ uint64_t rdpsync_transfer_offer_text(RdpTransfer* t, const uint8_t* utf8, size_t
     return seq;
 }
 
-static int wait_seq_monotonic(RdpTransfer* t, const uint64_t* field, uint64_t target, int timeout_ms) {
+static int wait_seq_monotonic(RdpTransfer* t, const uint64_t* field, const uint64_t* cancelled, uint64_t target, int timeout_ms) {
     if (!t || timeout_ms <= 0) return -1;
     struct timespec deadline;
     clock_gettime(CLOCK_MONOTONIC, &deadline);
@@ -750,10 +756,10 @@ static int wait_seq_monotonic(RdpTransfer* t, const uint64_t* field, uint64_t ta
     }
     pthread_mutex_lock(&t->mutex);
     ensure_text_cond_locked(t);
-    while (t->ready && *field < target && t->text_cond_ready) {
+    while (t->ready && *field < target && (!cancelled || *cancelled < target) && t->text_cond_ready) {
         if (pthread_cond_timedwait(&t->text_cond, &t->mutex, &deadline) == ETIMEDOUT) break;
     }
-    const int ok = (*field >= target) ? 0 : -1;
+    const int ok = (*field >= target && (!cancelled || *cancelled < target)) ? 0 : -1;
     pthread_mutex_unlock(&t->mutex);
     return ok;
 }
@@ -779,7 +785,7 @@ int rdpsync_transfer_wait_text_ack(RdpTransfer* t, uint64_t seq, int timeout_ms)
 }
 
 int rdpsync_transfer_wait_text_served(RdpTransfer* t, uint64_t seq, int timeout_ms) {
-    return wait_seq_monotonic(t, &t->text_served_seq, seq, timeout_ms);
+    return wait_seq_monotonic(t, &t->text_served_seq, &t->text_cancel_seq, seq, timeout_ms);
 }
 
 int rdpsync_transfer_is_unix_peer(RdpTransfer* t) {
