@@ -209,7 +209,7 @@ int main(void){
         .requestedFormatData=bytes
     };
     assert(!c.ServerFormatDataResponse(&c,&indexed_descriptor));
-    assert(!rdpsync_transfer_manifest(t,indexed_token,parsed,&count,&total)&&count==1&&parsed[0].list_index==1);
+    assert(!rdpsync_transfer_manifest(t,indexed_token,parsed,&count)&&count==1&&parsed[0].list_index==1);
     assert(!rdpsync_transfer_request_chunk(t,indexed_token,0,0,4)&&!rdpsync_transfer_pump(t));
     assert(last_request.listIndex==1&&last_request.dwFlags==FILECONTENTS_RANGE&&
         last_request.nPositionLow==0&&last_request.nPositionHigh==0&&last_request.cbRequested==4);
