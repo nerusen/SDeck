@@ -26,7 +26,7 @@ int main(void){
     assert(!rdpsync_transfer_parse_manifest(bytes,n,parsed,&count,&total)&&count==2&&total==4);
     assert(rdpsync_transfer_parse_manifest(bytes,n-1,parsed,&count,&total)==TF_INVALID);
     put32(bytes,65);assert(rdpsync_transfer_parse_manifest(bytes,n,parsed,&count,&total)==TF_INVALID);put32(bytes,2);
-    put32(bytes+4+36,0x10);assert(!rdpsync_transfer_parse_manifest(bytes,n,parsed,&count,&total)&&count==1&&total==4&&parsed[0].list_index==1);put32(bytes+4+36,0x80);
+    put32(bytes+4+36,0x10);assert(!rdpsync_transfer_parse_manifest(bytes,n,parsed,&count,&total)&&count==1&&total==0&&parsed[0].list_index==1);put32(bytes+4+36,0x80);
     put32(bytes+4,4);assert(rdpsync_transfer_parse_manifest(bytes,n,parsed,&count,&total)==TF_INVALID);put32(bytes+4,0x44);
     put32(bytes+4+64,1);assert(rdpsync_transfer_parse_manifest(bytes,n,parsed,&count,&total)==TF_INVALID);put32(bytes+4+64,0);
     const char* invalid[]={"../secret","x/y","x\\y","CON.txt","Lpt1","a:","a.","a ","..","","?"};
