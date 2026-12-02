@@ -153,6 +153,8 @@ object RdpConnector {
     fun onDisconnected(errorCode: Int, reason: String) {
         lastDisconnectErrorCode = errorCode
         lastDisconnectReason = reason
+        resetFrameCache()
+        resetCursorState()
     }
 
     fun disconnectInfo(): String {
@@ -356,8 +358,10 @@ object RdpConnector {
     fun disconnect(): Int {
         rdpeiConnected = false
         clipboardSyncEnabled = false
+        val result = safeNative("disconnect", -1) { nativeDisconnect() }
+        resetFrameCache()
         resetCursorState()
-        return safeNative("disconnect", -1) { nativeDisconnect() }
+        return result
     }
 
     fun isConnected(): Boolean = safeNative("isConnected", false) { nativeIsConnected() }

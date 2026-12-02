@@ -294,10 +294,14 @@ class RdpDesktopView(
 
     fun getCurrentFrameBitmap(): Bitmap? = bitmap
 
-    fun setRetainedFrame(frame: Bitmap?) {
-        if (frame == null) return
-        bitmap = frame
-        updateViewport()
+    fun clearFrame() {
+        cancelGesture()
+        bitmap = null
+        cursorX = 0f
+        cursorY = 0f
+        lastInputTarget = null
+        serverCursor = RdpConnector.cursorSnapshot()
+        viewport.reset()
         invalidate()
     }
 
@@ -408,27 +412,31 @@ class RdpDesktopView(
         if (isShown && windowVisibility == VISIBLE &&
             framePacer.shouldPoll(frameTimeNanos, RdpConnector.targetFrameRate(), panelMaxFps)
         ) {
-            val started = System.nanoTime()
-            val frame = RdpConnector.pollFrameBitmap()
-            if (frame != null) {
-                pendingCopyNanos = System.nanoTime() - started
-                pendingFrame = true
-                val previous = bitmap
-                if (previous == null) {
-                    cursorX = frame.bitmap.width / 2f
-                    cursorY = frame.bitmap.height / 2f
+            if (!RdpConnector.isConnected()) {
+                if (bitmap != null) clearFrame()
+            } else {
+                val started = System.nanoTime()
+                val frame = RdpConnector.pollFrameBitmap()
+                if (frame != null) {
+                    pendingCopyNanos = System.nanoTime() - started
+                    pendingFrame = true
+                    val previous = bitmap
+                    if (previous == null) {
+                        cursorX = frame.bitmap.width / 2f
+                        cursorY = frame.bitmap.height / 2f
+                    }
+                    val resized = previous != null &&
+                        (previous.width != frame.bitmap.width || previous.height != frame.bitmap.height)
+                    if (resized) {
+                        cancelGesture()
+                        viewport.reset()
+                    }
+                    bitmap = frame.bitmap
+                    updateViewport(keepInputTargetVisible = resized)
+                    invalidate()
+                } else if (rippleStartNanos != 0L) {
+                    invalidate()
                 }
-                val resized = previous != null &&
-                    (previous.width != frame.bitmap.width || previous.height != frame.bitmap.height)
-                if (resized) {
-                    cancelGesture()
-                    viewport.reset()
-                }
-                bitmap = frame.bitmap
-                updateViewport(keepInputTargetVisible = resized)
-                invalidate()
-            } else if (rippleStartNanos != 0L) {
-                invalidate()
             }
         }
         Choreographer.getInstance().postFrameCallback(this)

@@ -56,9 +56,7 @@ class RdpSessionForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_DISCONNECT) {
-            com.rdp.sync.network.RdpConnector.disconnect()
-            releaseSessionLocks()
-            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSession()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -74,7 +72,7 @@ class RdpSessionForegroundService : Service() {
         }
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, serviceType)
         
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     private fun createNotification(deviceName: String): Notification {
@@ -127,11 +125,23 @@ class RdpSessionForegroundService : Service() {
     }
 
     override fun onDestroy() {
-        releaseSessionLocks()
+        stopSession()
         super.onDestroy()
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        stopSession()
+        stopSelf()
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun stopSession() {
+        com.rdp.sync.network.RdpConnector.disconnect()
+        releaseSessionLocks()
+        ServiceCompat.stopForeground(this, STOP_FOREGROUND_REMOVE)
+    }
 
     companion object {
         private const val CHANNEL_ID = "rdp_session_channel"

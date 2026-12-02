@@ -1246,8 +1246,8 @@ static void configure_performance_profile(RdpSession* session, rdpSettings* sett
     (void)freerdp_settings_set_uint32(settings, FreeRDP_TcpKeepAliveDelay, 10);
     (void)freerdp_settings_set_uint32(settings, FreeRDP_TcpKeepAliveInterval, 5);
     (void)freerdp_settings_set_uint32(settings, FreeRDP_TcpKeepAliveRetries, 5);
-    (void)freerdp_settings_set_bool(settings, FreeRDP_AutoReconnectionEnabled, TRUE);
-    (void)freerdp_settings_set_uint32(settings, FreeRDP_AutoReconnectMaxRetries, 5);
+    /* Kotlin owns reconnects so each retry gets a fresh, serialized session. */
+    (void)freerdp_settings_set_bool(settings, FreeRDP_AutoReconnectionEnabled, FALSE);
     (void)freerdp_settings_set_uint32(settings, FreeRDP_TcpConnectTimeout, 15000);
     const int want_hw = atomic_exchange(&g_next_hw_h264, 0);
     if (compatibility) {

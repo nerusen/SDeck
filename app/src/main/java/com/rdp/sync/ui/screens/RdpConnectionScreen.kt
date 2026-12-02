@@ -39,7 +39,6 @@ import android.util.Rational
 import androidx.activity.compose.BackHandler
 import android.net.TrafficStats
 import android.os.Process
-import android.graphics.Bitmap
 import com.rdp.sync.data.SessionHistoryEntity
 import com.rdp.sync.service.RdpSessionForegroundService
 import androidx.activity.ComponentActivity
@@ -280,7 +279,6 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     var autoReconnectActive by remember(endpoint, credentialsUnavailable) { mutableStateOf(false) }
     var autoReconnectAttempts by remember(endpoint, credentialsUnavailable) { mutableIntStateOf(0) }
     var reconnectErrorCaption by remember(endpoint, credentialsUnavailable) { mutableStateOf("") }
-    var reconnectFrame by remember(endpoint, credentialsUnavailable) { mutableStateOf<Bitmap?>(null) }
     var desktopView by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf<RdpDesktopView?>(null) }
     var transferController by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf<TransferController?>(null) }
     var transferSetupError by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf("") }
@@ -485,10 +483,12 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 while (isActive) {
                     val snapshot = withContext(Dispatchers.IO) { Triple(RdpConnector.getStatus(), RdpConnector.isConnected(), RdpConnector.certificateChallenge()) }
                     status = snapshot.first
+                    val wasConnected = isConnected
                     if (input.overloadCount > 0) inputWarning = context.getString(R.string.input_busy)
                     if (input.failedTextSends > 0) inputWarning = context.getString(R.string.text_interrupted)
                     if (input.failedInputSendCount > 0) inputWarning = context.getString(R.string.input_send_failed)
                     isConnected = snapshot.second
+                    if (wasConnected && !isConnected) desktopView?.clearFrame()
                     sharedDriveState = withContext(Dispatchers.IO) { RdpConnector.sharedDriveState() }
                     if (isConnected) {
                         val dimensions = withContext(Dispatchers.IO) {
@@ -511,7 +511,6 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                         autoReconnectActive = false
                         autoReconnectAttempts = 0
                         reconnectErrorCaption = ""
-                        reconnectFrame = null
                         connecting = false
                         peerIsUnix = withContext(Dispatchers.IO) { RdpConnector.isPeerUnix() }
                         // Task 2: Start foreground service on first successful connection
@@ -608,7 +607,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
 
     fun reconnect(automatic: Boolean = false) {
         userRequestedDisconnect = false
-        reconnectFrame = desktopView?.getCurrentFrameBitmap() ?: reconnectFrame
+        desktopView?.clearFrame()
         transferController?.close()
         transferController = null
         trustGuard.invalidate()
@@ -689,8 +688,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         trustGuard.invalidate()
         pendingTrust = null
         input.shutdown()
-        RdpConnector.disconnect()
-        context.stopService(Intent(context, RdpSessionForegroundService::class.java))
+        desktopView?.clearFrame()
         activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         val endedAt = System.currentTimeMillis()
         uiScope.launch(Dispatchers.IO) {
@@ -880,7 +878,6 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                                 }
                             ).also { view ->
                             desktopView = view
-                            view.setRetainedFrame(reconnectFrame)
                             view.setPointerMode(pointerMode)
                             view.setTwoFingerTapAction(appSettings.twoFingerTapAction)
                             view.setGestureSettings(appSettings.twoFingerScrollSensitivity, appSettings.rightClickTriggerMode, appSettings.rightClickHoldDelayMs, appSettings.lockViewportZoom)
