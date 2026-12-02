@@ -49,6 +49,7 @@ FLAGS=(-std=c11 -g -O1 -ffunction-sections -fdata-sections -Wl,--gc-sections -fs
 "$OUT/ubuntu_cliprdr_filter_test"
 
 "$HOST_CC" "${FLAGS[@]}" -pthread -Wno-deprecated-declarations \
+    -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
     -I"$DEPS/freerdp-src/include" -I"$DEPS/freerdp-src/winpr/include" \
     -I"$GENERATED/include" -I"$GENERATED/winpr/include" \
     "$ROOT/app/src/test/cpp/transfer_stall_test.c" -o "$OUT/transfer_stall_test"
