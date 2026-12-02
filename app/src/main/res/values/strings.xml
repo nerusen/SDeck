@@ -263,7 +263,9 @@ RDP passwords are not sent and the legacy cloud file is untouched. Import preser
     <string name="keyboard_dock_pinned_desc">Ctrl, Esc, Shift, Tab, Enter, and ← ↑ ↓ → stay on the first slide for instant access.</string>
     <string name="floating_custom_key_bar_title">Floating custom key bar</string>
     <string name="floating_custom_key_bar_desc">Show a compact, draggable bar of your custom shortcuts while the keyboard is closed. It hides automatically when the keyboard opens.</string>
-    <string name="floating_custom_keys_move">Move</string>
+    <string name="auto_hide_floating_key_bar_title">Auto-hide floating button</string>
+    <string name="auto_hide_floating_key_bar_desc">Minimize to the 9-dot button after 5 seconds without tapping or moving.</string>
+    <string name="floating_custom_keys_toggle_description">Minimize or restore floating custom shortcuts</string>
     <string name="floating_custom_keys_none">No custom keys</string>
     <string name="floating_custom_keys_more">+%1$d more</string>
     <string name="floating_custom_keys_hide">Hide</string>

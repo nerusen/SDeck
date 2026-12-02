@@ -989,6 +989,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                         appSettings.floatingCustomKeyBarEnabled &&
                         !imeVisible &&
                         imeHeightPx == 0,
+                    autoHide = appSettings.autoHideFloatingKeyBar,
                     customShortcutCombos = appSettings.customShortcutCombos,
                     onExecuteShortcut = { combo ->
                         input.enqueueAction {

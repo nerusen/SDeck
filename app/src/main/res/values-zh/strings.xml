@@ -254,7 +254,9 @@
     <string name="keyboard_dock_pinned_desc">Ctrl、Esc、Shift、Tab、Enter 和 ← ↑ ↓ → 始终保留在第一页，方便快速使用。</string>
     <string name="floating_custom_key_bar_title">悬浮自定义按键栏</string>
     <string name="floating_custom_key_bar_desc">键盘关闭时，在远程桌面上显示可拖动的自定义快捷键栏；键盘打开时自动隐藏。</string>
-    <string name="floating_custom_keys_move">移动</string>
+    <string name="auto_hide_floating_key_bar_title">自动隐藏悬浮按钮</string>
+    <string name="auto_hide_floating_key_bar_desc">5 秒内未轻点或移动时，收起为九点按钮。</string>
+    <string name="floating_custom_keys_toggle_description">收起或展开悬浮自定义快捷键</string>
     <string name="floating_custom_keys_none">没有自定义按键</string>
     <string name="floating_custom_keys_more">+%1$d 个</string>
     <string name="floating_custom_keys_hide">收起</string>
