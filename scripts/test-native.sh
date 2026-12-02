@@ -36,6 +36,7 @@ FLAGS=(-std=c11 -g -O1 -ffunction-sections -fdata-sections -Wl,--gc-sections -fs
 # Link unmodified FreeRDP 3.32.2 cliprdr_format.c + cliprdr_common.c with production rdpsync_transfer.c
 # to prove outbound Chinese CF_UNICODETEXT (13) survives FreeRDP_ClipboardFeatureMask across consecutive commits.
 "$HOST_CC" "${FLAGS[@]}" -D_GNU_SOURCE= -pthread -Wno-deprecated-declarations \
+    -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
     -I"$DEPS/freerdp-src/include" -I"$DEPS/freerdp-src/winpr/include" \
     -I"$GENERATED/include" -I"$GENERATED/winpr/include" \
     -I"$DEPS/freerdp-src/channels/cliprdr" \
