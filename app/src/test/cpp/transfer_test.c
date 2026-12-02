@@ -62,7 +62,7 @@ int main(void){
     assert(!c.ServerFormatList(&c,&remote_text_list)&&last_requested_format==1);
     CLIPRDR_FORMAT_DATA_RESPONSE remote_ansi_response={.common={.msgFlags=CB_RESPONSE_OK,.dataLen=3},.requestedFormatData=(const BYTE*)"RDP"};
     assert(!c.ServerFormatDataResponse(&c,&remote_ansi_response));
-    int64_t state[10];rdpsync_transfer_state(t,state);assert(state[0]==77&&state[1]==8&&state[2]==9);
+    int64_t state[3];rdpsync_transfer_cliprdr_state(t,state);assert(state[0]==2&&state[1]==10&&state[2]==10);
     assert(rdpsync_transfer_offer_text(t,NULL,0));
     assert(!rdpsync_transfer_pump(t)&&format_count==1&&last_format_id==13);
     CLIPRDR_FORMAT_DATA_REQUEST fr={.requestedFormatId=13};
