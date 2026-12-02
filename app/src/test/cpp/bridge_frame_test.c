@@ -44,6 +44,12 @@ static int test_width = 200, test_height = 300;
 UINT32 freerdp_settings_get_uint32(const rdpSettings* settings, FreeRDP_Settings_Keys_UInt32 key) {
     (void)settings; return key == FreeRDP_DesktopWidth ? test_width : test_height;
 }
+BOOL freerdp_settings_set_uint32(rdpSettings* settings, FreeRDP_Settings_Keys_UInt32 key, UINT32 value) {
+    (void)settings;
+    if (key == FreeRDP_DesktopWidth) test_width = (int)value;
+    else if (key == FreeRDP_DesktopHeight) test_height = (int)value;
+    return TRUE;
+}
 static UINT16 seen_flags[8], seen_codes[8];
 static size_t key_events;
 static BOOL unicode_event(rdpInput* input, UINT16 flags, UINT16 code) {
