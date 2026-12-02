@@ -56,6 +56,7 @@
     <string name="resolution">Saved resolution</string>
     <string name="not_set">Not set</string>
     <string name="connect">Connect to desktop</string>
+    <string name="status_shared_space_channel_request_invalid_or_exceeded_safety_limits">The shared-space channel request was invalid or exceeded safety limits.</string>
     <string name="credentials_section">Sign-in</string>
     <string name="credentials_help">The password is encrypted on this device. An empty password is kept as an intentional empty password.</string>
     <string name="connection_section_help">Choose a name you will recognize, then enter the computer address.</string>

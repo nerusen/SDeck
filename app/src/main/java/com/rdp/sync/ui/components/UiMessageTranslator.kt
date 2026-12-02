@@ -16,6 +16,10 @@ internal fun translateUiMessage(value: String, fixed: (String) -> String?): Stri
     Regex("^FreeRDP 连接失败 \\[(0x[0-9a-fA-F]{8})\\]: (.*)$").matchEntire(value)?.let {
         return "FreeRDP ${translated("连接失败")} [${it.groupValues[1]}]: ${it.groupValues[2]}"
     }
+    Regex("^(The shared-space channel request was invalid or exceeded safety limits\\.)(.*)$")
+        .matchEntire(value)?.let {
+            return translated(it.groupValues[1]) + it.groupValues[2]
+        }
     Regex("^已上传 ([0-9]+) 台设备至 (.+)（(含明文密码|不含密码，旧版文件未改动)）$").matchEntire(value)?.let {
         return translated("已上传 ") + it.groupValues[1] + translated(" 台设备至 ") + it.groupValues[2] +
             " (" + translated(it.groupValues[3]) + ")"

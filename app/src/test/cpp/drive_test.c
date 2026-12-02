@@ -147,6 +147,26 @@ static void rejection_test(void) {
     assert(!rdpsync_drive_ingress(f.drive, packet, sizeof(packet), CHANNEL_FLAG_FIRST | CHANNEL_FLAG_LAST, sizeof(packet)));
     cleanup(&f);
 }
+static void early_io_request_test(void) {
+    Fixture f; setup(&f, 2);
+    f.drive->state = 2; /* The server has not yet acknowledged the device. */
+    BYTE body[4] = {0}; put32(body, FileFsVolumeInformation);
+    size_t before = consumed;
+    IRP* irp = prepare(&f, IRP_MJ_QUERY_VOLUME_INFORMATION, 0, 0, body, sizeof(body), ++f.sequence);
+    assert(!drive_irp(&f.drive->device->device, irp));
+    transport_pending = 0;
+    assert(rdpsync_drive_pump(f.drive, &f.instance));
+    assert(consumed == before + 1);
+    assert(sent_status == STATUS_DEVICE_NOT_READY && sent_size == RDPDR_DEVICE_IO_RESPONSE_LENGTH);
+    assert(f.drive->state == 2);
+    f.drive->state = -1;
+    BYTE wire[28] = {0};
+    put16(wire, RDPDR_CTYP_CORE); put16(wire + 2, PAKID_CORE_DEVICE_IOREQUEST);
+    put32(wire + 4, 7); put32(wire + 12, ++f.sequence); put32(wire + 16, IRP_MJ_QUERY_VOLUME_INFORMATION);
+    assert(!rdpsync_drive_ingress(f.drive, wire, sizeof(wire),
+        CHANNEL_FLAG_FIRST | CHANNEL_FLAG_LAST, sizeof(wire)));
+    cleanup(&f);
+}
 static void admission_tests(void){Fixture f;setup(&f,2);BYTE packet[56]={0};put16(packet,RDPDR_CTYP_CORE);put16(packet+2,PAKID_CORE_DEVICE_IOREQUEST);put32(packet+4,7);put32(packet+12,20);put32(packet+16,IRP_MJ_READ);put32(packet+24,RDP_WS_MAX_IO);for(uint32_t i=0;i<7;i++){put32(packet+12,20+i);assert(rdpsync_drive_ingress(f.drive,packet,25,CHANNEL_FLAG_FIRST,sizeof(packet)));assert(rdpsync_drive_ingress(f.drive,packet+25,31,CHANNEL_FLAG_LAST,sizeof(packet)));}assert(f.drive->pending_response_bytes<=RDPSYNC_DRIVE_RESPONSE_BYTES);char metrics[512];rdpsync_drive_diagnostics(f.drive,metrics,sizeof(metrics));assert(strstr(metrics,"shared-space-pending-response-bytes=7354368\n")&&strstr(metrics,"shared-space-peak-response-bytes=7354368\n"));put32(packet+12,99);assert(!rdpsync_drive_ingress(f.drive,packet,sizeof(packet),CHANNEL_FLAG_FIRST|CHANNEL_FLAG_LAST,sizeof(packet)));cleanup(&f);
 setup(&f,2);put32(packet+24,1);put32(packet+12,20);assert(rdpsync_drive_ingress(f.drive,packet,sizeof(packet),CHANNEL_FLAG_FIRST|CHANNEL_FLAG_LAST,sizeof(packet)));assert(!rdpsync_drive_ingress(f.drive,packet,sizeof(packet),CHANNEL_FLAG_FIRST|CHANNEL_FLAG_LAST,sizeof(packet)));cleanup(&f);
 setup(&f,2);BYTE caps[12]={1,0,0,0};put16(caps+4,CAP_DRIVE_TYPE);put16(caps+6,8);put32(caps+8,2);size_t controls=0;while(control(&f,PAKID_CORE_SERVER_CAPABILITY,caps,sizeof(caps)))controls++;assert(controls<DRIVE_CONTROL_BYTES/16+1&&f.drive->state==-5);cleanup(&f);
@@ -501,4 +521,4 @@ static void drain_resume_tests(void) {
  transport_pending=-1;assert(rdpsync_drive_pump(f.drive,&f.instance));transport_pending=-2;assert(rdpsync_drive_pump(f.drive,&f.instance));assert(drain_calls==calls);cleanup(&f);
 }
 
-int main(void){protocol_owner=pthread_self();drain_resume_tests();retained_mkdir_delete_tests();legacy_directory_close_guards();legacy_delete_tests();xrdp_broad_create_tests();missing_name_wire_status_tests();wire_separator_tests();diagnostic_privacy_test();xrdp_lookup_replay();utf_tests();filesystem_tests();timestamp_tests();flow_tests();epoch_tests();directory_identity_tests();lifecycle_race_test();rejection_test();admission_tests();readonly_tests();puts("production RDPDR codec: create/read/write/query/list/rename/delete/flush/RO, strict Unicode/path, actual broker, bounded admission, no-drain/revoke, consumed failure, reannounce epoch PASS (synthetic transport)");return 0;}
+int main(void){protocol_owner=pthread_self();drain_resume_tests();retained_mkdir_delete_tests();legacy_directory_close_guards();legacy_delete_tests();xrdp_broad_create_tests();missing_name_wire_status_tests();wire_separator_tests();diagnostic_privacy_test();xrdp_lookup_replay();utf_tests();filesystem_tests();timestamp_tests();flow_tests();epoch_tests();directory_identity_tests();lifecycle_race_test();rejection_test();early_io_request_test();admission_tests();readonly_tests();puts("production RDPDR codec: create/read/write/query/list/rename/delete/flush/RO, strict Unicode/path, actual broker, bounded admission, no-drain/revoke, consumed failure, reannounce epoch PASS (synthetic transport)");return 0;}

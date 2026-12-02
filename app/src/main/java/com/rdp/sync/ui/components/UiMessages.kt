@@ -91,6 +91,8 @@ internal object UiMessages {
         "服务器桌面超出安全尺寸限制" to R.string.status_the_server_desktop_exceeds_safe_size_limits,
         "图形管线请求无效或超出安全内存限制" to R.string.status_the_graphics_request_is_invalid_or_exceeds_safe_memory_limits,
         "无法初始化远程图形管线，已阻止不完整会话" to R.string.status_graphics_initialization_failed_an_incomplete_session_was_blocked,
+        "The shared-space channel request was invalid or exceeded safety limits." to
+            R.string.status_shared_space_channel_request_invalid_or_exceeded_safety_limits,
         "文件传输通道消息超出安全限制" to R.string.status_a_file_transfer_channel_message_exceeded_safety_limits,
         "文件传输通道收到未请求或超额的数据" to R.string.status_the_file_transfer_channel_received_unrequested_or_excess_data,
         "证书验证失败：连接目标已改变" to R.string.status_certificate_validation_failed_the_destination_changed,
@@ -121,7 +123,9 @@ internal object UiMessages {
             "Server signed out of the session" ->
                 return context.getString(R.string.status_server_signed_out)
         }
-        if (context.resources.configuration.locales[0].language == "zh") return value
+        val sharedSpaceError = "The shared-space channel request was invalid or exceeded safety limits."
+        if (context.resources.configuration.locales[0].language == "zh" && !value.startsWith(sharedSpaceError))
+            return value
         return translateUiMessage(value) { source ->
             val resource = known.firstOrNull { it.first == source }?.second ?: return@translateUiMessage null
             val translated = context.getString(resource)

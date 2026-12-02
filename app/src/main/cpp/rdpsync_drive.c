@@ -705,7 +705,8 @@ BOOL rdpsync_drive_ingress(RdpDrive* d, const BYTE* data, size_t size, UINT32 fl
         }
         if (response_charge > RDPSYNC_DRIVE_RESPONSE_BYTES - d->pending_response_bytes) goto out;
         if (!d->device || get32(p + 4) != d->device_id || !d->device_id ||
-            (!d->revoked && d->state < 3) || find_slot(d, get32(p + 12))) goto out;
+            (!d->revoked && d->state < 1) ||
+            find_slot(d, get32(p + 12))) goto out;
         for (size_t i = 0; i < RDPSYNC_DRIVE_PENDING; ++i) if (!d->slots[i].reserved) {
             d->slots[i] = (DriveSlot){.reserved = 1, .completion = get32(p + 12), .epoch = d->announced_epoch, .input_bytes = total,
                 .response_bytes = response_charge, .admitted_seconds = drive_seconds()};

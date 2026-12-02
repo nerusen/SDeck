@@ -13,7 +13,9 @@ class UiMessageTranslatorTest {
         "已合并 " to "Merged ", " 台设备（相同设备以本机为准）；文件：" to " profiles; file: ",
         "均衡" to "Balanced", "网络稳定" to "Network stable", "（等待服务器）" to " (waiting for server)",
         "网络测量不可用 / 等待中" to "Network measurements pending",
-        "认证失败或无权限，请检查用户名、密码和目录权限。" to "Authentication failed."
+        "认证失败或无权限，请检查用户名、密码和目录权限。" to "Authentication failed.",
+        "The shared-space channel request was invalid or exceeded safety limits." to
+            "共享空间通道请求无效或超出安全限制。"
     )
     private fun translate(value: String) = translateUiMessage(value, vocabulary::get)
 
@@ -38,6 +40,15 @@ class UiMessageTranslatorTest {
         assertEquals("FreeRDP Connection failed [0x0002001c]: host 已连接.json", translate("FreeRDP 连接失败 [0x0002001c]: host 已连接.json"))
         assertEquals("HTTP 500: x 已连接 y", translate("HTTP 500: x 已连接 y"))
         assertEquals("HTTP 401: Authentication failed.", translate("HTTP 401: 认证失败或无权限，请检查用户名、密码和目录权限。"))
+    }
+
+    @Test fun localizesSharedSpaceErrorAndPreservesNativeDiagnosticTail() {
+        val message = "The shared-space channel request was invalid or exceeded safety limits."
+        assertEquals("共享空间通道请求无效或超出安全限制。", translate(message))
+        assertEquals(
+            "共享空间通道请求无效或超出安全限制。 [FreeRDP 0x00000000]: ErrorInfo=none",
+            translate("$message [FreeRDP 0x00000000]: ErrorInfo=none")
+        )
     }
 
     @Test fun translatesOnlyRecognizedWholeDisplayTemplates() {

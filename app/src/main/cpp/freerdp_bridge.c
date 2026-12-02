@@ -752,7 +752,7 @@ static BOOL receive_channel_data(freerdp* instance, UINT16 id, const BYTE* data,
     const char* name = freerdp_channels_get_name_by_id(instance, id);
     if (name && strcmp(name, "rdpdr") == 0 && s &&
         !rdpsync_drive_ingress(s->drive, data, size, flags, total)) {
-        s_error(s, "共享空间通道请求超出安全限制");
+        s_error(s, "The shared-space channel request was invalid or exceeded safety limits.");
         s_diag(s, "shared-space=ingress-rejected");
         return FALSE;
     }
