@@ -16,6 +16,7 @@ import com.rdp.sync.network.SharedDriveMode
 import com.rdp.sync.network.SharedDriveState
 import com.rdp.sync.network.SharedDriveStatus
 import com.rdp.sync.network.permitsAutomaticActivationRetry
+import com.rdp.sync.ui.rdp.FloatingCustomKeyBar
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.rdp.sync.ui.components.ProductNotice
@@ -956,6 +957,20 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                     Button(onClick = { showReconnect = true }) { Text(context.getString(R.string.reconnect)) }
                     TextButton(onClick = { diagnostics = inputDiagnostics().ifBlank { context.getString(R.string.no_diagnostics) }; showDiagnostics = true }) { Text(context.getString(R.string.view_diagnostics)) }
                 }
+                FloatingCustomKeyBar(
+                    visible = isConnected &&
+                        !isInPictureInPicture &&
+                        !autoReconnectActive &&
+                        appSettings.floatingCustomKeyBarEnabled &&
+                        !imeVisible &&
+                        imeHeightPx == 0,
+                    customShortcutCombos = appSettings.customShortcutCombos,
+                    onExecuteShortcut = { combo ->
+                        input.enqueueAction {
+                            RdpConnector.sendShortcutCombo(combo.modifiers, combo.keyCode)
+                        }
+                    }
+                )
             }
         },
         toolbar = {

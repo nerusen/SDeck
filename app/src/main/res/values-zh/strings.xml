@@ -251,6 +251,12 @@
     <string name="settings_keyboard_dock_desc">自定义悬浮按键和快捷键组合</string>
     <string name="keyboard_dock_pinned_title">第 1 页固定显示常用按键</string>
     <string name="keyboard_dock_pinned_desc">Ctrl、Esc、Shift、Tab、Enter 和 ← ↑ ↓ → 始终保留在第一页，方便快速使用。</string>
+    <string name="floating_custom_key_bar_title">悬浮自定义按键栏</string>
+    <string name="floating_custom_key_bar_desc">键盘关闭时，在远程桌面上显示可拖动的自定义快捷键栏；键盘打开时自动隐藏。</string>
+    <string name="floating_custom_keys_move">移动</string>
+    <string name="floating_custom_keys_none">没有自定义按键</string>
+    <string name="floating_custom_keys_more">+%1$d 个</string>
+    <string name="floating_custom_keys_hide">收起</string>
     <string name="keyboard_dock_combos_count">自定义快捷键组合 · %1$d / %2$d</string>
     <string name="keyboard_dock_add_combo">+ 添加自定义快捷键</string>
     <string name="keyboard_dock_max_combos">已达到最多 6 个自定义快捷键</string>

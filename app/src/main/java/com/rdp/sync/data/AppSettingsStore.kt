@@ -80,7 +80,8 @@ data class AppSettings(
     val customTransferFolderUri: String = "",
     val customTransferFolderPath: String = "",
     val customShortcutCombos: List<CustomShortcutCombo> = AppSettingsStore.DEFAULT_CUSTOM_SHORTCUT_COMBOS,
-    val enabledDockExtraKeys: List<String> = AppSettingsStore.DEFAULT_DOCK_EXTRA_KEYS
+    val enabledDockExtraKeys: List<String> = AppSettingsStore.DEFAULT_DOCK_EXTRA_KEYS,
+    val floatingCustomKeyBarEnabled: Boolean = false
 )
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "app_settings")
@@ -90,7 +91,7 @@ class AppSettingsStore(private val context: Context) {
     private val keyboardDockPreferences = context.getSharedPreferences(KEYBOARD_DOCK_PREFERENCES, Context.MODE_PRIVATE)
     private val _keyboardDockSettings = MutableStateFlow(readKeyboardDockSettings())
     private val keyboardDockListener = SharedPreferences.OnSharedPreferenceChangeListener { preferences, key ->
-        if (key == CUSTOM_SHORTCUT_COMBOS || key == ENABLED_DOCK_EXTRA_KEYS) {
+        if (key == CUSTOM_SHORTCUT_COMBOS || key == ENABLED_DOCK_EXTRA_KEYS || key == FLOATING_CUSTOM_KEY_BAR_ENABLED) {
             _keyboardDockSettings.value = readKeyboardDockSettings(preferences)
         }
     }
@@ -177,13 +178,15 @@ class AppSettingsStore(private val context: Context) {
             customTransferFolderUri = prefs[Keys.CUSTOM_TRANSFER_FOLDER_URI] ?: "",
             customTransferFolderPath = prefs[Keys.CUSTOM_TRANSFER_FOLDER_PATH] ?: "",
             customShortcutCombos = dockSettings.combos,
-            enabledDockExtraKeys = dockSettings.extraKeys
+            enabledDockExtraKeys = dockSettings.extraKeys,
+            floatingCustomKeyBarEnabled = dockSettings.floatingCustomKeyBarEnabled
         )
     }
 
     private data class KeyboardDockSettings(
         val combos: List<CustomShortcutCombo>,
-        val extraKeys: List<String>
+        val extraKeys: List<String>,
+        val floatingCustomKeyBarEnabled: Boolean
     )
 
     private fun readKeyboardDockSettings(
@@ -203,7 +206,11 @@ class AppSettingsStore(private val context: Context) {
             android.util.Log.w(TAG, "Could not read saved keyboard dock keys", error)
             DEFAULT_DOCK_EXTRA_KEYS
         }
-        return KeyboardDockSettings(combos.take(MAX_CUSTOM_COMBOS), extraKeys)
+        return KeyboardDockSettings(
+            combos.take(MAX_CUSTOM_COMBOS),
+            extraKeys,
+            preferences.getBoolean(FLOATING_CUSTOM_KEY_BAR_ENABLED, false)
+        )
     }
 
     private fun decodeShortcutCombos(encoded: String): List<CustomShortcutCombo> {
@@ -261,6 +268,13 @@ class AppSettingsStore(private val context: Context) {
         require(keys.all { it in DOCK_EXTRA_KEYS }) { "Unsupported keyboard dock key." }
         keyboardDockPreferences.edit()
             .putString(ENABLED_DOCK_EXTRA_KEYS, JSONArray(keys.distinct()).toString())
+            .apply()
+        _keyboardDockSettings.value = readKeyboardDockSettings()
+    }
+
+    fun updateFloatingCustomKeyBarEnabled(enabled: Boolean) {
+        keyboardDockPreferences.edit()
+            .putBoolean(FLOATING_CUSTOM_KEY_BAR_ENABLED, enabled)
             .apply()
         _keyboardDockSettings.value = readKeyboardDockSettings()
     }
@@ -439,6 +453,7 @@ class AppSettingsStore(private val context: Context) {
         private const val KEYBOARD_DOCK_PREFERENCES = "keyboard_dock_settings"
         private const val CUSTOM_SHORTCUT_COMBOS = "custom_shortcut_combos"
         private const val ENABLED_DOCK_EXTRA_KEYS = "enabled_dock_extra_keys"
+        private const val FLOATING_CUSTOM_KEY_BAR_ENABLED = "floating_custom_key_bar_enabled"
         const val NO_PINNED_DEVICE = -1L
         private const val PINNED_PREFERENCES = "pinned_connection"
         private const val PINNED_DEVICE_ID = "pinned_device_id"

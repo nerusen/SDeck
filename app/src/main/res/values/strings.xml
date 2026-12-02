@@ -260,6 +260,12 @@ RDP passwords are not sent and the legacy cloud file is untouched. Import preser
     <string name="settings_keyboard_dock_desc">Customize floating keys and shortcut combinations</string>
     <string name="keyboard_dock_pinned_title">Slide 1 keys are always pinned</string>
     <string name="keyboard_dock_pinned_desc">Ctrl, Esc, Shift, Tab, Enter, and ← ↑ ↓ → stay on the first slide for instant access.</string>
+    <string name="floating_custom_key_bar_title">Floating custom key bar</string>
+    <string name="floating_custom_key_bar_desc">Show a compact, draggable bar of your custom shortcuts while the keyboard is closed. It hides automatically when the keyboard opens.</string>
+    <string name="floating_custom_keys_move">Move</string>
+    <string name="floating_custom_keys_none">No custom keys</string>
+    <string name="floating_custom_keys_more">+%1$d more</string>
+    <string name="floating_custom_keys_hide">Hide</string>
     <string name="keyboard_dock_combos_count">Custom shortcut combinations · %1$d / %2$d</string>
     <string name="keyboard_dock_add_combo">+ Add custom shortcut</string>
     <string name="keyboard_dock_max_combos">Maximum 6 custom shortcuts reached</string>

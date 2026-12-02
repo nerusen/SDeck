@@ -107,6 +107,23 @@ fun KeyboardDockSettingsScreen(onBack: () -> Unit) {
                     Text(stringResource(R.string.keyboard_dock_pinned_desc), style = SDeckType.secondary.copy(color = colors.textSecondary))
                 }
 
+                Row(
+                    Modifier.fillMaxWidth().clip(SDeckShape.card).background(colors.surface)
+                        .border(SDeckShape.hairline, colors.border, SDeckShape.card)
+                        .padding(SDeckSpace.s16),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(SDeckSpace.s12)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(SDeckSpace.s4)) {
+                        Text(stringResource(R.string.floating_custom_key_bar_title), style = SDeckType.body.copy(color = colors.textPrimary))
+                        Text(stringResource(R.string.floating_custom_key_bar_desc), style = SDeckType.secondary.copy(color = colors.textSecondary))
+                    }
+                    Switch(
+                        checked = settings.floatingCustomKeyBarEnabled,
+                        onCheckedChange = store::updateFloatingCustomKeyBarEnabled
+                    )
+                }
+
                 Column(
                     Modifier.fillMaxWidth().clip(SDeckShape.card).background(colors.surface)
                         .border(SDeckShape.hairline, colors.border, SDeckShape.card)
