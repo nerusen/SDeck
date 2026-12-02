@@ -40,7 +40,7 @@ import kotlin.math.roundToInt
 /**
  * Full-window session layout with Magnetic Edge-Docked HUD & optional IME Quick-Bar.
  * Neither the edge HUD nor the IME Quick-Bar ever alters the logical DISP resolution.
- * Zero full-screen gesture overlay is placed over desktop, preserving 100% direct hit-testing.
+ * The full-window loading overlay is used only while disconnected; active desktop hit-testing remains native.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -52,6 +52,8 @@ internal fun SessionViewportLayout(
     onLocalDesktopSize: (IntSize) -> Unit = {},
     header: @Composable () -> Unit,
     desktop: @Composable () -> Unit,
+    windowOverlay: @Composable () -> Unit = {},
+    windowOverlayVisible: Boolean = false,
     toolbar: @Composable () -> Unit,
     imeQuickBar: @Composable () -> Unit = {},
     imeControls: @Composable () -> Unit
@@ -101,11 +103,12 @@ internal fun SessionViewportLayout(
                 )
             },
         content = {
-            Box(Modifier.inactiveChrome(floatingChromeActive)) { header() }
+                Box(Modifier.inactiveChrome(floatingChromeActive || windowOverlayVisible)) { header() }
             Box { desktop() }
-            Box(Modifier.inactiveChrome(floatingChromeActive)) { toolbar() }
-            Box(Modifier.inactiveChrome(!floatingChromeActive)) { imeControls() }
+                Box(Modifier.inactiveChrome(floatingChromeActive || windowOverlayVisible)) { toolbar() }
+                Box(Modifier.inactiveChrome(!floatingChromeActive || windowOverlayVisible)) { imeControls() }
             Box(Modifier.zIndex(2f)) { imeQuickBar() }
+            Box(Modifier.zIndex(3f)) { windowOverlay() }
         }
     ) { children, constraints ->
         val originX = layoutOrigin.x
@@ -200,6 +203,7 @@ internal fun SessionViewportLayout(
         val toolbarPlaceable = children[2].measure(chromeConstraints)
         val controlsPlaceable = children[3].measure(chromeConstraints.copy(minWidth = 0))
         val quickBarPlaceable = children[4].measure(chromeConstraints.copy(minWidth = 0))
+        val windowOverlayPlaceable = children[5].measure(Constraints.fixed(constraints.maxWidth, constraints.maxHeight))
         val geometry = SessionViewportGeometry.calculate(
             windowWidth,
             windowHeight,
@@ -266,6 +270,7 @@ internal fun SessionViewportLayout(
                 headerPlaceable.place(geometry.left, geometry.top)
                 toolbarPlaceable.place(geometry.left, geometry.desktopTop + geometry.localDesktopHeight)
             }
+            windowOverlayPlaceable.place(0, 0)
         }
     }
 }

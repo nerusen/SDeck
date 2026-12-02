@@ -43,6 +43,7 @@ import com.rdp.sync.data.SessionHistoryEntity
 import com.rdp.sync.service.RdpSessionForegroundService
 import androidx.activity.ComponentActivity
 import androidx.core.util.Consumer
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -72,18 +73,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.PopupProperties
 import com.rdp.sync.data.Device
@@ -971,16 +980,6 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                             }
                         }
                     }
-                } else Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (connecting) CircularProgressIndicator()
-                    Spacer(Modifier.height(12.dp))
-                    Text(UiMessages.text(context, status), color = Color.White, textAlign = TextAlign.Center)
-                    RdpConnector.disconnectInfo().takeIf { it.isNotBlank() }?.let { detail ->
-                        Text(detail, style = SDeckType.meta.copy(color = SDeckTheme.colors.textSecondary), textAlign = TextAlign.Center)
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Button(onClick = { showReconnect = true }) { Text(context.getString(R.string.reconnect)) }
-                    TextButton(onClick = { diagnostics = inputDiagnostics().ifBlank { context.getString(R.string.no_diagnostics) }; showDiagnostics = true }) { Text(context.getString(R.string.view_diagnostics)) }
                 }
                 FloatingCustomKeyBar(
                     visible = isConnected &&
@@ -999,6 +998,29 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 )
             }
         },
+        windowOverlay = {
+            if (!isConnected) {
+                ConnectionLoadingOverlay(
+                    status = if (autoReconnectActive) {
+                        context.getString(
+                            R.string.reconnecting_to_device,
+                            device.name,
+                            if (connecting) autoReconnectAttempts.coerceAtLeast(1) else autoReconnectAttempts + 1
+                        )
+                    } else UiMessages.text(context, status),
+                    detail = if (autoReconnectActive) reconnectErrorCaption else RdpConnector.disconnectInfo(),
+                    connecting = connecting || autoReconnectActive,
+                    autoReconnectActive = autoReconnectActive,
+                    onReconnect = { showReconnect = true },
+                    onCancelAutoReconnect = ::cancelAutoReconnect,
+                    onDiagnostics = {
+                        diagnostics = inputDiagnostics().ifBlank { context.getString(R.string.no_diagnostics) }
+                        showDiagnostics = true
+                    }
+                )
+            }
+        },
+        windowOverlayVisible = !isConnected,
         toolbar = {
             if (!isInPictureInPicture) Surface(tonalElevation = 6.dp) {
                 if (compactLandscape) Column(Modifier.fillMaxWidth()) {
@@ -1282,6 +1304,221 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
             Text(diagnostics, modifier = Modifier.verticalScroll(rememberScrollState()), style = SDeckType.meta.copy(color = SDeckTheme.colors.textPrimary))
         }
     }
+    }
+}
+
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+private fun ConnectionLoadingOverlay(
+    status: String,
+    detail: String,
+    connecting: Boolean,
+    autoReconnectActive: Boolean,
+    onReconnect: () -> Unit,
+    onCancelAutoReconnect: () -> Unit,
+    onDiagnostics: () -> Unit
+) {
+    BoxWithConstraints(
+        Modifier.fillMaxSize().pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) awaitPointerEvent()
+            }
+        }
+    ) {
+        val landscape = maxWidth > maxHeight
+        val logoSize = if (landscape) {
+            (maxHeight * 0.38f).coerceIn(130.dp, 200.dp)
+        } else {
+            (maxWidth * 0.54f).coerceIn(170.dp, 240.dp)
+        }
+        val context = LocalContext.current
+
+        Image(
+            painter = painterResource(
+                if (landscape) R.drawable.connection_background_landscape
+                else R.drawable.connection_background_portrait
+            ),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        Image(
+            painter = painterResource(R.drawable.connection_loading_logo),
+            contentDescription = context.getString(R.string.app_name),
+            modifier = Modifier.size(logoSize).align(Alignment.Center)
+        )
+
+        if (!connecting || autoReconnectActive) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                    .padding(horizontal = 16.dp, vertical = 16.dp)
+                    .widthIn(max = 480.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color.Black.copy(alpha = 0.42f))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            status,
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodySmall,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (detail.isNotBlank()) {
+                            Text(
+                                detail,
+                                color = Color.White.copy(alpha = 0.82f),
+                                style = SDeckType.meta,
+                                textAlign = TextAlign.Center,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    if (autoReconnectActive) {
+                        ConnectionActionChip(
+                            text = stringResource(R.string.disconnect),
+                            primary = false,
+                            onClick = onCancelAutoReconnect
+                        )
+                    }
+                }
+            }
+        }
+
+        val footerInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+        Box(
+            Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(footerInsets)
+        ) {
+            val copyright = context.getString(R.string.loading_copyright)
+            val copyrightStyle = MaterialTheme.typography.labelSmall.copy(
+                color = Color.White.copy(alpha = 0.70f),
+                fontSize = 10.sp,
+                shadow = Shadow(Color.Black.copy(alpha = 0.75f), Offset(1f, 1f), 3f)
+            )
+            val copyrightBackground = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(Color.Black.copy(alpha = 0.24f))
+                .padding(horizontal = 6.dp, vertical = 4.dp)
+
+            if (maxWidth < 480.dp) {
+                Text(
+                    copyright,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 16.dp, end = 16.dp, bottom = 56.dp)
+                        .then(copyrightBackground),
+                    style = copyrightStyle
+                )
+                Row(
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(horizontal = 16.dp, vertical = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (connecting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = Color.White,
+                            strokeWidth = 2.dp
+                        )
+                        Text(
+                            status,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 80.dp)
+                        )
+                    }
+                    ConnectionActionChip(
+                        text = stringResource(R.string.reconnect),
+                        primary = true,
+                        onClick = onReconnect
+                    )
+                    ConnectionActionChip(
+                        text = stringResource(R.string.view_diagnostics),
+                        primary = false,
+                        onClick = onDiagnostics
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        copyright,
+                        modifier = Modifier.weight(1f).then(copyrightBackground),
+                        style = copyrightStyle
+                    )
+                    if (connecting) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                color = Color.White,
+                                strokeWidth = 2.dp
+                            )
+                            Text(
+                                status,
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 80.dp)
+                            )
+                        }
+                    }
+                    ConnectionActionChip(
+                        text = stringResource(R.string.reconnect),
+                        primary = true,
+                        onClick = onReconnect
+                    )
+                    ConnectionActionChip(
+                        text = stringResource(R.string.view_diagnostics),
+                        primary = false,
+                        onClick = onDiagnostics
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConnectionActionChip(
+    text: String,
+    primary: Boolean,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(8.dp)
+    Surface(
+        modifier = Modifier
+            .height(32.dp)
+            .clip(shape)
+            .clickable(role = Role.Button, onClick = onClick),
+        shape = shape,
+        color = if (primary) Color.White else Color.Black.copy(alpha = 0.42f),
+        contentColor = if (primary) Color.Black else Color.White,
+        border = if (primary) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.48f))
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(text, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        }
     }
 }
 

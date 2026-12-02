@@ -117,6 +117,7 @@ RDP passwords are not sent and the legacy cloud file is untouched. Import preser
     <string name="reconnect">Reconnect</string>
     <string name="no_diagnostics">No diagnostics available</string>
     <string name="view_diagnostics">View diagnostics</string>
+    <string name="loading_copyright" translatable="false">© 2026 Nelsen Chandra - Nelsen Creative, All Rights Reserved.</string>
     <string name="input_warning">Input warning · check settings</string>
     <string name="display_reconnect_required">Reconnect to apply display settings</string>
     <string name="direct_touch">Switch to direct touch</string>
