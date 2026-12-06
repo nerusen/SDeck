@@ -80,7 +80,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -134,6 +133,7 @@ import com.rdp.sync.ui.rdp.HudDockState
 import com.rdp.sync.ui.rdp.MagneticEdgeHud
 import com.rdp.sync.ui.rdp.SessionImeQuickBar
 import com.rdp.sync.ui.rdp.SessionViewportLayout
+import com.rdp.sync.ui.rdp.rememberCompatImeState
 import com.rdp.sync.ui.rdp.rememberHudDockState
 import com.rdp.sync.ui.rdp.ModifierState
 import com.rdp.sync.ui.rdp.PipPermissionHelper
@@ -233,7 +233,8 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     )) }
     var pointerMode by remember(device.id) { mutableStateOf(device.inputMode == "TRACKPAD") }
     var imeVisible by remember(device.id) { mutableStateOf(false) }
-    val imeHeightPx = WindowInsets.ime.getBottom(LocalDensity.current)
+    val imeState = rememberCompatImeState(imeVisible)
+    val imeHeightPx = imeState.bottomPx
     var attempt by remember(device.id) { mutableIntStateOf(0) }
     val endpoint = remember(device.id, device.host, device.port, device.rdpServerName) {
         CertificateEndpoint.of(device.id, device.host, device.port, device.rdpServerName)
@@ -885,6 +886,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         fullscreen = fullscreen,
         hudDockState = hudDockState,
         keyboardViewportMode = appSettings.keyboardViewportMode,
+        compatImeBottomPx = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) imeHeightPx else 0,
         onLocalDesktopSize = { localDesktopSize = it },
         onLogicalViewport = {
             if (it.width > 0 && it.height > 0) {
@@ -991,8 +993,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                         !isInPictureInPicture &&
                         !autoReconnectActive &&
                         appSettings.floatingCustomKeyBarEnabled &&
-                        !imeVisible &&
-                        imeHeightPx == 0,
+                        !imeState.isKeyboardVisible,
                     autoHide = appSettings.autoHideFloatingKeyBar,
                     customShortcutCombos = appSettings.customShortcutCombos,
                     onExecuteShortcut = { combo ->
@@ -1083,7 +1084,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         },
         imeQuickBar = {
             SessionImeQuickBar(
-                visible = !isInPictureInPicture && (imeVisible || imeHeightPx > 0) && isConnected,
+                visible = !isInPictureInPicture && imeState.isKeyboardVisible && isConnected,
                 input = input,
                 modifierState = modifierState,
                 onHideKeyboard = { desktopView?.hideKeyboard() },

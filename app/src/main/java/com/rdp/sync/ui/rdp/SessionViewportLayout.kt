@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
@@ -49,6 +50,7 @@ internal fun SessionViewportLayout(
     fullscreen: Boolean = false,
     hudDockState: HudDockState? = null,
     keyboardViewportMode: String = "RESIZE",
+    compatImeBottomPx: Int = 0,
     onLocalDesktopSize: (IntSize) -> Unit = {},
     header: @Composable () -> Unit,
     desktop: @Composable () -> Unit,
@@ -107,7 +109,17 @@ internal fun SessionViewportLayout(
             Box { desktop() }
                 Box(Modifier.inactiveChrome(floatingChromeActive || windowOverlayVisible)) { toolbar() }
                 Box(Modifier.inactiveChrome(!floatingChromeActive || windowOverlayVisible)) { imeControls() }
-            Box(Modifier.zIndex(2f)) { imeQuickBar() }
+            Box(
+                Modifier
+                    .then(
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                            Modifier.offset { IntOffset(0, -compatImeBottomPx) }
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .zIndex(2f)
+            ) { imeQuickBar() }
             Box(Modifier.zIndex(3f)) { windowOverlay() }
         }
     ) { children, constraints ->
@@ -175,8 +187,12 @@ internal fun SessionViewportLayout(
             composeSafe.getRight(this, layoutDirection),
             composeSafe.getBottom(this)
         )
-        val animatedIme = composeIme.getBottom(this)
-        val detectedIme = if (animatedIme > 0) animatedIme else insets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
+        val detectedIme = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            compatImeBottomPx
+        } else {
+            val animatedIme = composeIme.getBottom(this)
+            if (animatedIme > 0) animatedIme else insets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
+        }
         val ime = if (keyboardViewportMode == "FIXED_SCROLLABLE") 0 else detectedIme
         val windowWidth = rootSize.width.takeIf { it > 0 } ?: (constraints.maxWidth + originX)
         val windowHeight = rootSize.height.takeIf { it > 0 } ?: (constraints.maxHeight + originY)
@@ -230,7 +246,9 @@ internal fun SessionViewportLayout(
             if (geometry.imeOccluded && quickBarPlaceable.height > 0) {
                 quickBarPlaceable.place(geometry.left, geometry.desktopTop + effectiveLocalDesktopHeight)
             } else if (quickBarPlaceable.height > 0) {
-                val aboveIme = if (detectedIme > 0) {
+                val aboveIme = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                    constraints.maxHeight - quickBarPlaceable.height
+                } else if (detectedIme > 0) {
                     windowHeight - detectedIme - originY - quickBarPlaceable.height
                 } else {
                     constraints.maxHeight - quickBarPlaceable.height
