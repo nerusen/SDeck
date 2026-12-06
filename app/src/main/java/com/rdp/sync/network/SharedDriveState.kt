@@ -50,6 +50,16 @@ data class SharedDriveState(
     }
 }
 
+internal fun effectiveSharedDriveMode(
+    requestedMode: SharedDriveMode,
+    hasExplicitConsent: Boolean,
+    hasValidStorageRoot: Boolean
+): SharedDriveMode = if (requestedMode != SharedDriveMode.OFF && hasExplicitConsent && hasValidStorageRoot) {
+    requestedMode
+} else {
+    SharedDriveMode.OFF
+}
+
 /** Never reuse an opted-in drive grant in an automatic new generation. A stop
  * can race an activation failure; only a fresh explicit reconnect may re-grant. */
 internal fun permitsAutomaticActivationRetry(attemptDriveMode: SharedDriveMode): Boolean =

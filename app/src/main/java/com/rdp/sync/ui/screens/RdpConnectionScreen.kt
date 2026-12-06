@@ -15,6 +15,7 @@ import com.rdp.sync.network.SharedDriveAttemptGrant
 import com.rdp.sync.network.SharedDriveMode
 import com.rdp.sync.network.SharedDriveState
 import com.rdp.sync.network.SharedDriveStatus
+import com.rdp.sync.network.effectiveSharedDriveMode
 import com.rdp.sync.network.permitsAutomaticActivationRetry
 import com.rdp.sync.ui.rdp.FloatingCustomKeyBar
 import androidx.compose.ui.window.Dialog
@@ -36,6 +37,7 @@ import android.content.res.Configuration
 import android.app.PictureInPictureParams
 import android.net.Uri
 import android.util.Rational
+import java.io.File
 import androidx.activity.compose.BackHandler
 import android.net.TrafficStats
 import android.os.Process
@@ -243,6 +245,11 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     }
     // Ephemeral consent only: never persisted in the profile or restored from a route argument.
     var sharedDriveMode by remember(endpoint) { mutableStateOf(initialSharedDriveMode) }
+    val connectionSharedDriveMode = effectiveSharedDriveMode(
+        sharedDriveMode,
+        PhoneStorageAccess.hasAllFilesAccess(context),
+        File(PhoneStorageAccess.storageRootPath()).isDirectory
+    )
     var showDriveStatus by remember(endpoint) { mutableStateOf(false) }
     var sharedDriveState by remember(endpoint, attempt) { mutableStateOf(SharedDriveState(
         mode = sharedDriveMode, status = if (sharedDriveMode == SharedDriveMode.OFF) SharedDriveStatus.OFF else SharedDriveStatus.REQUESTED)) }
@@ -251,7 +258,9 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     var showFileEnable by remember(endpoint) { mutableStateOf(false) }
     var showFileTransfer by remember(endpoint) { mutableStateOf(false) }
     var fileDirection by remember(endpoint) { mutableStateOf(FileTransferDirection.SEND) }
-    val attemptDriveGrant = remember(endpoint, attempt) { SharedDriveAttemptGrant(sharedDriveMode) }
+    val attemptDriveGrant = remember(endpoint, attempt) {
+        SharedDriveAttemptGrant(connectionSharedDriveMode)
+    }
     val credentialsUnavailable = device.credentialUnavailable
     val attemptNonce = remember(endpoint, attempt, credentialsUnavailable) { UUID.randomUUID().toString() }
     val trustGuard = remember(endpoint, attempt, credentialsUnavailable) { CertificateAttemptGuard() }
@@ -420,7 +429,6 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     LaunchedEffect(settings) { RdpConnector.configureDisplay(settings) }
     LaunchedEffect(endpoint, attempt, credentialsUnavailable) {
         val connectionFileTransferEnabled = fileTransferEnabled
-        val connectionSharedDriveMode = sharedDriveMode
         if (credentialsUnavailable) {
             status = if (device.passwordFormat == 2) context.getString(R.string.connect_missing_password)
                 else context.getString(R.string.connect_locked_password)
@@ -480,9 +488,6 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                             remoteAudio = device.remoteAudio,
                             adminMode = device.adminMode,
                             scalingPercent = resolvedScaleFactor,
-                            customTransferFolderPath = appSettings.customTransferFolderPath.ifBlank {
-                                context.getExternalFilesDir("SDeckTransfer")?.absolutePath.orEmpty()
-                            },
                             launchMode = device.launchMode,
                             remoteAppProgram = device.remoteAppProgram,
                             remoteAppArgs = device.remoteAppArgs,

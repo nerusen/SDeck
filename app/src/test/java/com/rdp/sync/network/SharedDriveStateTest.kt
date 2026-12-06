@@ -58,6 +58,18 @@ class SharedDriveStateTest {
             assertTrue(permitsAutomaticActivationRetry(SharedDriveMode.OFF))
         }
     }
+    @Test fun sharedDriveRequiresExplicitConsentAndAValidStorageRoot() {
+        assertEquals(SharedDriveMode.OFF,
+            effectiveSharedDriveMode(SharedDriveMode.OFF, true, true))
+        assertEquals(SharedDriveMode.OFF,
+            effectiveSharedDriveMode(SharedDriveMode.READ_WRITE, false, true))
+        assertTrue(permitsAutomaticActivationRetry(
+            effectiveSharedDriveMode(SharedDriveMode.READ_WRITE, false, true)))
+        assertEquals(SharedDriveMode.OFF,
+            effectiveSharedDriveMode(SharedDriveMode.READ_WRITE, true, false))
+        assertEquals(SharedDriveMode.READ_ONLY,
+            effectiveSharedDriveMode(SharedDriveMode.READ_ONLY, true, true))
+    }
     @Test fun offAndUnsignedServerRejectionArePreserved() {
         val off = SharedDriveState.fromNative(longArrayOf(1, 42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
         assertEquals(SharedDriveStatus.OFF, off.status)
