@@ -476,6 +476,10 @@ static UINT format_data_callback(CliprdrClientContext* c,const CLIPRDR_FORMAT_DA
        !clipboard_request_inflight || clipboard_response_stale ||
        (remote_format!=13U && remote_format!=1U))
         return CHANNEL_RC_OK;
+    /* Only the active session owns the device clipboard; parked sessions keep
+     * their protocol state but must not overwrite the clipboard of the visible one. */
+    extern int rdpsync_active_generation_matches(int64_t generation);
+    if (!rdpsync_active_generation_matches((int64_t)t->generation)) return CHANNEL_RC_OK;
 
     JNIEnv* env=NULL;
     int attached=0;

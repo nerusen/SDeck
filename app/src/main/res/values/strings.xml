@@ -475,4 +475,12 @@ RDP passwords are not sent and the legacy cloud file is untouched. Import preser
     <string name="downloaded_rx">Downloaded (RX)</string>
     <string name="uploaded_tx">Uploaded (TX)</string>
     <string name="clear_log">Clear log</string>
+    <string name="connecting">Connecting…</string>
+    <string name="multi_connect">Multi Connect</string>
+    <string name="multi_connect_title">Multi Connect</string>
+    <string name="multi_connect_hint">Keep more sessions connected and switch instantly.</string>
+    <string name="multi_connect_empty">No other connections available</string>
+    <string name="multi_connect_connecting">Connecting to %1$s…</string>
+    <string name="multi_connect_failed">Could not connect to %1$s</string>
+    <string name="hud_session_ping">%1$d ms</string>
 </resources>

@@ -465,4 +465,12 @@
     <string name="downloaded_rx">下载（RX）</string>
     <string name="uploaded_tx">上传（TX）</string>
     <string name="clear_log">清除记录</string>
+    <string name="connecting">正在连接…</string>
+    <string name="multi_connect">多重连接</string>
+    <string name="multi_connect_title">多重连接</string>
+    <string name="multi_connect_hint">保持多个会话同时连接并即时切换。</string>
+    <string name="multi_connect_empty">没有其他可用连接</string>
+    <string name="multi_connect_connecting">正在连接 %1$s…</string>
+    <string name="multi_connect_failed">无法连接 %1$s</string>
+    <string name="hud_session_ping">%1$d 毫秒</string>
 </resources>

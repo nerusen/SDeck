@@ -38,6 +38,19 @@ object RdpConnector {
     external fun nativeConnect8(host: String, port: Int, username: String, password: String, domain: String, serverName: String, width: Int, height: Int, enableTouchInput: Boolean, compatMode: Boolean, expectedFingerprint: String, fileTransferEnabled: Boolean, sharedSpaceMode: Int, hardwareDecode: Boolean, clipboardSync: Boolean, remoteAudio: Boolean, adminMode: Boolean): Int
     external fun nativeConnect9(host: String, port: Int, username: String, password: String, domain: String, serverName: String, width: Int, height: Int, enableTouchInput: Boolean, compatMode: Boolean, expectedFingerprint: String, fileTransferEnabled: Boolean, sharedSpaceMode: Int, hardwareDecode: Boolean, clipboardSync: Boolean, remoteAudio: Boolean, adminMode: Boolean, scalingPercent: Int): Int
     external fun nativeConnect10(host: String, port: Int, username: String, password: String, domain: String, serverName: String, width: Int, height: Int, enableTouchInput: Boolean, compatMode: Boolean, expectedFingerprint: String, fileTransferEnabled: Boolean, sharedSpaceMode: Int, hardwareDecode: Boolean, clipboardSync: Boolean, remoteAudio: Boolean, adminMode: Boolean, scalingPercent: Int, launchMode: String, remoteAppProgram: String, remoteAppArgs: String, remoteAppWorkDir: String): Int
+    /**
+     * Creates an additional native session and returns its stable session id (>0), or 0 on failure.
+     * Existing sessions stay alive; the new session becomes the active JNI session.
+     */
+    external fun nativeConnect11(host: String, port: Int, username: String, password: String, domain: String, serverName: String, width: Int, height: Int, enableTouchInput: Boolean, compatMode: Boolean, expectedFingerprint: String, fileTransferEnabled: Boolean, sharedSpaceMode: Int, hardwareDecode: Boolean, clipboardSync: Boolean, remoteAudio: Boolean, adminMode: Boolean, scalingPercent: Int, launchMode: String, remoteAppProgram: String, remoteAppArgs: String, remoteAppWorkDir: String): Long
+    external fun nativeActiveSessionId(): Long
+    external fun nativeSetActiveSession(id: Long): Boolean
+    external fun nativeCloseSession(id: Long): Int
+    external fun nativeLiveSessionIds(): LongArray
+    external fun nativeIsSessionAlive(id: Long): Boolean
+    external fun nativeSessionConnected(id: Long): Boolean
+    external fun nativeSessionStatus(id: Long): String
+    external fun nativeSessionPing(id: Long): Int
     external fun nativeSetPhoneStorageRoot(path: String): Boolean
     external fun nativeSharedDriveState(): LongArray
     external fun nativeSharedDriveRevoke(expectedGeneration: Long): Int
@@ -286,59 +299,119 @@ object RdpConnector {
 
     data class FrameBitmap(val bitmap: Bitmap, val frameId: Long, val dirtyRect: Rect)
 
-    fun connectDevice(host: String, port: Int, username: String, password: String, domain: String, rdpServerName: String = "", width: Int = 1280, height: Int = 720, enableTouchInput: Boolean = true, compatibilityMode: Boolean = false, expectedFingerprint: String = "", fileTransferEnabled: Boolean = false, sharedDriveMode: SharedDriveMode = SharedDriveMode.OFF, hardwareDecode: Boolean = false, clipboardSync: Boolean = true, remoteAudio: Boolean = true, adminMode: Boolean = false, scalingPercent: Int = 100, launchMode: String = "DESKTOP", remoteAppProgram: String = "", remoteAppArgs: String = "", remoteAppWorkDir: String = ""): Boolean {
+    fun connectDevice(host: String, port: Int, username: String, password: String, domain: String, rdpServerName: String = "", width: Int = 1280, height: Int = 720, enableTouchInput: Boolean = true, compatibilityMode: Boolean = false, expectedFingerprint: String = "", fileTransferEnabled: Boolean = false, sharedDriveMode: SharedDriveMode = SharedDriveMode.OFF, hardwareDecode: Boolean = false, clipboardSync: Boolean = true, remoteAudio: Boolean = true, adminMode: Boolean = false, scalingPercent: Int = 100, launchMode: String = "DESKTOP", remoteAppProgram: String = "", remoteAppArgs: String = "", remoteAppWorkDir: String = ""): Boolean =
+        connectSession(host, port, username, password, domain, rdpServerName, width, height,
+            enableTouchInput, compatibilityMode, expectedFingerprint, fileTransferEnabled,
+            sharedDriveMode, hardwareDecode, clipboardSync, remoteAudio, adminMode, scalingPercent,
+            launchMode, remoteAppProgram, remoteAppArgs, remoteAppWorkDir) > 0
+
+    /**
+     * Opens an additional session without tearing down existing ones and returns its id.
+     * The native "next connection" option atomics are set inside [connectLock] so
+     * concurrent requests cannot consume each other's options.
+     */
+    fun connectSession(host: String, port: Int, username: String, password: String, domain: String, rdpServerName: String = "", width: Int = 1280, height: Int = 720, enableTouchInput: Boolean = true, compatibilityMode: Boolean = false, expectedFingerprint: String = "", fileTransferEnabled: Boolean = false, sharedDriveMode: SharedDriveMode = SharedDriveMode.OFF, hardwareDecode: Boolean = false, clipboardSync: Boolean = true, remoteAudio: Boolean = true, adminMode: Boolean = false, scalingPercent: Int = 100, launchMode: String = "DESKTOP", remoteAppProgram: String = "", remoteAppArgs: String = "", remoteAppWorkDir: String = ""): Long {
         if (!nativeInitialized) {
             lastKotlinError = "远程桌面运行目录未初始化，请重新打开应用并检查本机存储空间。"
-            return false
+            return 0L
         }
         return try {
-            lastKotlinError = ""
-            lastDisconnectErrorCode = null
-            lastDisconnectReason = ""
-            resetFrameCache()
-            resetCursorState()
-            synchronized(this) {
-                resolvedTargetWidth = width
-                resolvedTargetHeight = height
-                resolvedScaleFactor = scalingPercent.coerceIn(100, 500)
-                adaptiveController.reset(displaySettings.quality)
-                connectedAtMillis = SystemClock.elapsedRealtime()
-                renderFrames = 0; renderCopyNanos = 0; renderDrawNanos = 0
-                lastSampleFrames = 0; lastSampleCopyNanos = 0; lastSampleDrawNanos = 0
+            synchronized(connectLock) {
+                lastKotlinError = ""
+                lastDisconnectErrorCode = null
+                lastDisconnectReason = ""
+                synchronized(this) {
+                    resolvedTargetWidth = width
+                    resolvedTargetHeight = height
+                    resolvedScaleFactor = scalingPercent.coerceIn(100, 500)
+                    adaptiveController.reset(displaySettings.quality)
+                    connectedAtMillis = SystemClock.elapsedRealtime()
+                    renderFrames = 0; renderCopyNanos = 0; renderDrawNanos = 0
+                    lastSampleFrames = 0; lastSampleCopyNanos = 0; lastSampleDrawNanos = 0
+                }
+                resetFrameCache()
+                resetCursorState()
+                compatMode = compatibilityMode
+                clipboardSyncEnabled = clipboardSync && !compatibilityMode
+                synchronized(clipboardLock) {
+                    lastSyncedClipboardText = ""
+                }
+                rdpeiConnected = false
+                rdpeiDisabled = !enableTouchInput
+                touchFailedCode = 0
+                nativeEnableNextTextBridge(!compatibilityMode)
+                nativeEnableNextHardwareDecode(!compatibilityMode && hardwareDecode)
+                val ctx = appContext
+                val storageRoot = PhoneStorageAccess.storageRootPath()
+                val effectiveDriveMode = effectiveSharedDriveMode(
+                    sharedDriveMode,
+                    ctx != null && PhoneStorageAccess.hasAllFilesAccess(ctx),
+                    File(storageRoot).isDirectory
+                )
+                if (!nativeSetPhoneStorageRoot(if (effectiveDriveMode == SharedDriveMode.OFF) "" else storageRoot)) {
+                    lastKotlinError = "无法安全设置手机存储共享目录。"
+                    return 0L
+                }
+                val id = nativeConnect11(
+                    host.trim(), port, username.trim(), password, domain.trim(), rdpServerName.trim(),
+                    width, height, enableTouchInput, compatibilityMode, expectedFingerprint,
+                    fileTransferEnabled || clipboardSync, effectiveDriveMode.nativeValue,
+                    !compatibilityMode && hardwareDecode, clipboardSync, remoteAudio, adminMode, scalingPercent.coerceIn(100, 500), launchMode, remoteAppProgram, remoteAppArgs, remoteAppWorkDir
+                )
+                Log.d(TAG, "Connect result: $id")
+                if (id > 0) clipboardBySession[id] = clipboardSync && !compatibilityMode
+                id
             }
-            compatMode = compatibilityMode
-            clipboardSyncEnabled = clipboardSync && !compatibilityMode
-            synchronized(clipboardLock) {
-                lastSyncedClipboardText = ""
-            }
-            rdpeiConnected = false
-            rdpeiDisabled = !enableTouchInput
-            touchFailedCode = 0
-            nativeEnableNextTextBridge(!compatibilityMode)
-            nativeEnableNextHardwareDecode(!compatibilityMode && hardwareDecode)
-            val ctx = appContext
-            val storageRoot = PhoneStorageAccess.storageRootPath()
-            val effectiveDriveMode = effectiveSharedDriveMode(
-                sharedDriveMode,
-                ctx != null && PhoneStorageAccess.hasAllFilesAccess(ctx),
-                File(storageRoot).isDirectory
-            )
-            if (!nativeSetPhoneStorageRoot(if (effectiveDriveMode == SharedDriveMode.OFF) "" else storageRoot)) {
-                lastKotlinError = "无法安全设置手机存储共享目录。"
-                return false
-            }
-            val result = nativeConnect10(
-                host.trim(), port, username.trim(), password, domain.trim(), rdpServerName.trim(),
-                width, height, enableTouchInput, compatibilityMode, expectedFingerprint,
-                fileTransferEnabled || clipboardSync, effectiveDriveMode.nativeValue,
-                !compatibilityMode && hardwareDecode, clipboardSync, remoteAudio, adminMode, scalingPercent.coerceIn(100, 500), launchMode, remoteAppProgram, remoteAppArgs, remoteAppWorkDir
-            )
-            Log.d(TAG, "Connect result: $result")
-            result == 1
         } catch (e: Throwable) {
             lastKotlinError = "Native ${e::class.java.simpleName}: ${e.message}"
             Log.e(TAG, lastKotlinError, e)
-            false
+            0L
+        }
+    }
+
+    /** Switches the legacy JNI surface (frames, input, telemetry) to [id]. */
+    fun setActiveSession(id: Long): Boolean {
+        if (id <= 0L) return false
+        val ok = safeNative("setActiveSession", false) { nativeSetActiveSession(id) }
+        if (ok) {
+            clipboardSyncEnabled = clipboardBySession[id] ?: false
+            compatMode = false
+            resetFrameCache()
+            resetCursorState()
+        }
+        return ok
+    }
+
+    fun activeSessionId(): Long = safeNative("activeSessionId", 0L) { nativeActiveSessionId() }
+    fun liveSessionIds(): LongArray = safeNative("liveSessionIds", LongArray(0)) { nativeLiveSessionIds() }
+    fun isSessionAlive(id: Long): Boolean = id > 0L && safeNative("isSessionAlive", false) { nativeIsSessionAlive(id) }
+    fun sessionConnected(id: Long): Boolean = id > 0L && safeNative("sessionConnected", false) { nativeSessionConnected(id) }
+    fun sessionStatus(id: Long): String = if (id > 0L) safeNative("sessionStatus", "") { nativeSessionStatus(id) } else ""
+    fun sessionPing(id: Long): Int = if (id > 0L) safeNative("sessionPing", -1) { nativeSessionPing(id) } else -1
+
+    /** Closes one session; other sessions keep running. Returns true when it existed. */
+    fun closeSession(id: Long): Boolean {
+        if (id <= 0L) return false
+        clipboardBySession.remove(id)
+        val ok = safeNative("closeSession", -1) { nativeCloseSession(id) } == 0
+        if (ok) {
+            resetFrameCache()
+            resetCursorState()
+        }
+        return ok
+    }
+
+    private val connectLock = Any()
+    private val clipboardBySession = java.util.concurrent.ConcurrentHashMap<Long, Boolean>()
+
+    @JvmStatic
+    fun onSessionDisconnected(sessionId: Long, errorCode: Int, reason: String) {
+        clipboardBySession.remove(sessionId)
+        if (activeSessionId() == sessionId) {
+            lastDisconnectErrorCode = errorCode
+            lastDisconnectReason = reason
+            resetFrameCache()
+            resetCursorState()
         }
     }
 

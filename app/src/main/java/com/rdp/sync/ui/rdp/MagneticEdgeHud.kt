@@ -145,6 +145,12 @@ internal fun MagneticEdgeHud(
     viewportHeightPx: Int,
     input: RdpInputDispatcher,
     deviceName: String,
+    sessionHostPort: String = "",
+    sessionPingMs: Int = -1,
+    sessions: List<MultiSessionEntry> = emptyList(),
+    activeSessionId: Long = 0L,
+    onSelectSession: (Long) -> Unit = {},
+    onMultiConnect: () -> Unit = {},
     peerIsUnix: Boolean,
     fullscreen: Boolean,
     imeVisible: Boolean,
@@ -365,10 +371,15 @@ internal fun MagneticEdgeHud(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${if (peerIsUnix) context.getString(R.string.hud_os_ubuntu_linux) else context.getString(R.string.hud_os_windows_rdp)} · ↓ ${formatHudBytes(rxBytes)} · ↑ ${formatHudBytes(txBytes)}",
+                                    text = buildString {
+                                        if (sessionHostPort.isNotBlank()) append(sessionHostPort).append(" · ")
+                                        if (sessionPingMs >= 0) append(context.getString(R.string.hud_session_ping, sessionPingMs)).append(" · ")
+                                        append(if (peerIsUnix) context.getString(R.string.hud_os_ubuntu_linux) else context.getString(R.string.hud_os_windows_rdp))
+                                        append(" · ↓ ${formatHudBytes(rxBytes)} · ↑ ${formatHudBytes(txBytes)}")
+                                    },
                                     color = colors.textSecondary,
                                     style = MaterialTheme.typography.labelSmall,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -385,6 +396,63 @@ internal fun MagneticEdgeHud(
                                 Spacer(Modifier.width(4.dp))
                                 Text(context.getString(R.string.disconnect), style = MaterialTheme.typography.labelSmall)
                             }
+                        }
+
+                        // Multi-connect sessions are listed directly once opened.
+                        if (sessions.isNotEmpty()) {
+                            sessions.forEach { entry ->
+                                val isActive = entry.sessionId == activeSessionId
+                                Surface(
+                                    color = if (isActive) colors.surface else colors.surfaceElevated,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, if (isActive) colors.borderFocused else colors.border),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable(enabled = !isActive) {
+                                            expanded = false
+                                            onSelectSession(entry.sessionId)
+                                        }
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                    ) {
+                                        Box(
+                                            Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(if (entry.connected) colors.success else colors.warning)
+                                        )
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                text = entry.name,
+                                                color = colors.textPrimary,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = entry.hostPort,
+                                                color = colors.textSecondary,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Text(
+                                            text = if (entry.pingAvailable) context.getString(R.string.hud_session_ping, entry.pingMs) else "—",
+                                            color = colors.textSecondary,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        HudActionRow(Icons.Default.Add, context.getString(R.string.multi_connect), connected) {
+                            expanded = false; onMultiConnect()
                         }
 
                         // Tier 2: 2-Column Primary Controls

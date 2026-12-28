@@ -113,6 +113,8 @@ import com.rdp.sync.security.CertificateTrustStore
 import com.rdp.sync.security.PendingCertificateTrust
 import com.rdp.sync.network.RdpInputDispatcher
 import com.rdp.sync.ui.rdp.RdpDesktopView
+import com.rdp.sync.ui.rdp.MultiSessionManager
+import com.rdp.sync.ui.rdp.MultiSessionEntry
 import com.rdp.sync.ui.rdp.rememberSessionOrientation
 import com.rdp.sync.ui.rdp.SessionSystemBars
 import android.content.pm.ActivityInfo
@@ -403,6 +405,144 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         append(input.inputDiagnostics()).append('\n')
         desktopView?.let { append(it.gestureInputDiagnostics()).append('\n') }
     }
+    var ownSessionId by remember(endpoint, attempt) { mutableLongStateOf(0L) }
+    var showMultiConnect by remember { mutableStateOf(false) }
+    var multiConnectDevices by remember { mutableStateOf<List<Device>>(emptyList()) }
+    var multiConnectInProgress by remember { mutableStateOf(false) }
+    var multiConnectStatus by remember { mutableStateOf("") }
+    val multiSessions by MultiSessionManager.sessions.collectAsState()
+    val multiActiveId by MultiSessionManager.activeId.collectAsState()
+
+    LaunchedEffect(showMultiConnect) {
+        if (showMultiConnect) {
+            multiConnectDevices = withContext(Dispatchers.IO) {
+                DeviceDatabase.getDatabase(context).deviceDao().getSnapshot()
+            }
+        }
+    }
+
+    LaunchedEffect(multiSessions.isNotEmpty()) {
+        while (true) {
+            val ids = multiSessions.map { it.sessionId }
+            if (ids.isNotEmpty()) {
+                withContext(Dispatchers.IO) {
+                    ids.forEach { id ->
+                        MultiSessionManager.update(
+                            id,
+                            connected = RdpConnector.sessionConnected(id),
+                            pingMs = RdpConnector.sessionPing(id)
+                        )
+                    }
+                }
+            }
+            delay(1000)
+        }
+    }
+
+    fun switchSession(id: Long) {
+        if (id <= 0L || !RdpConnector.isSessionAlive(id)) return
+        if (RdpConnector.activeSessionId() == id) {
+            MultiSessionManager.setActive(id)
+            return
+        }
+        // Release held keys/buttons on the session we are leaving before swapping the active JNI target.
+        modifierState.releaseAll()
+        input.releasePressedInputs()
+        if (!RdpConnector.setActiveSession(id)) return
+        MultiSessionManager.setActive(id)
+        desktopView?.clearFrame()
+        if (id == ownSessionId) {
+            isConnected = RdpConnector.sessionConnected(ownSessionId)
+            connecting = !isConnected && RdpConnector.isSessionAlive(ownSessionId)
+            status = if (isConnected) context.getString(R.string.connected)
+                else RdpConnector.sessionStatus(ownSessionId)
+        } else {
+            isConnected = true
+            connecting = false
+            status = context.getString(R.string.connected)
+        }
+    }
+
+    fun startMultiConnect(target: Device) {
+        if (target.id == device.id || ownSessionId <= 0L) return
+        if (multiSessions.any { it.deviceId == target.id }) {
+            showMultiConnect = false
+            return
+        }
+        showMultiConnect = false
+        multiConnectInProgress = true
+        multiConnectStatus = context.getString(R.string.multi_connect_connecting, target.name)
+        uiScope.launch {
+            val started = withContext(Dispatchers.IO) {
+                try {
+                    val targetEndpoint = CertificateEndpoint.of(target.id, target.host, target.port, target.rdpServerName) ?: return@withContext 0L
+                    if (target.credentialUnavailable) return@withContext 0L
+                    val targetLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                    val display = DeviceDisplayResolution.resolve(context, target, appSettings, targetLandscape)
+                    val fingerprint = trustStore.fingerprint(targetEndpoint).orEmpty()
+                    RdpConnector.connectSession(
+                        host = targetEndpoint.host, port = targetEndpoint.port,
+                        username = target.username, password = target.password, domain = target.domain,
+                        rdpServerName = targetEndpoint.effectiveServerName,
+                        width = display.size.width, height = display.size.height,
+                        enableTouchInput = true, compatibilityMode = false,
+                        expectedFingerprint = fingerprint,
+                        fileTransferEnabled = target.clipboardSync,
+                        sharedDriveMode = SharedDriveMode.OFF,
+                        hardwareDecode = latestSettings.hardwareDecode,
+                        clipboardSync = target.clipboardSync,
+                        remoteAudio = target.remoteAudio,
+                        adminMode = target.adminMode,
+                        scalingPercent = display.scalingPercent,
+                        launchMode = target.launchMode,
+                        remoteAppProgram = target.remoteAppProgram,
+                        remoteAppArgs = target.remoteAppArgs,
+                        remoteAppWorkDir = target.remoteAppWorkDir
+                    )
+                } catch (_: Throwable) { 0L }
+            }
+            if (started <= 0L) {
+                multiConnectInProgress = false
+                multiConnectStatus = ""
+                withContext(Dispatchers.IO) { RdpConnector.setActiveSession(ownSessionId) }
+                android.widget.Toast.makeText(context, context.getString(R.string.multi_connect_failed, target.name),
+                    android.widget.Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            MultiSessionManager.register(MultiSessionEntry(started, target.id, target.name,
+                "${target.host}:${target.port}"))
+            val deadline = SystemClock.elapsedRealtime() + 90_000L
+            while (isActive && SystemClock.elapsedRealtime() < deadline) {
+                val alive = withContext(Dispatchers.IO) { RdpConnector.isSessionAlive(started) }
+                if (!alive) break
+                if (withContext(Dispatchers.IO) { RdpConnector.sessionConnected(started) }) break
+                multiConnectStatus = withContext(Dispatchers.IO) { RdpConnector.sessionStatus(started) }
+                delay(200)
+            }
+            val connected = withContext(Dispatchers.IO) { RdpConnector.sessionConnected(started) }
+            if (connected) {
+                MultiSessionManager.update(started, true,
+                    withContext(Dispatchers.IO) { RdpConnector.sessionPing(started) })
+                isConnected = true
+                connecting = false
+                multiConnectInProgress = false
+                multiConnectStatus = ""
+                status = context.getString(R.string.connected)
+                desktopView?.clearFrame()
+            } else {
+                withContext(Dispatchers.IO) {
+                    RdpConnector.closeSession(started)
+                    MultiSessionManager.remove(started)
+                    RdpConnector.setActiveSession(ownSessionId)
+                }
+                multiConnectInProgress = false
+                multiConnectStatus = ""
+                switchSession(ownSessionId)
+                android.widget.Toast.makeText(context, context.getString(R.string.multi_connect_failed, target.name),
+                    android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     DisposableEffect(lifecycleOwner, modifierState, input) {
         val observer = LifecycleEventObserver { _, event ->
@@ -476,9 +616,10 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 val connectionPassword = device.password
                 val connectionDomain = device.domain
                 val initialHardwareDecode = latestSettings.hardwareDecode
+                var createdSessionId = 0L
                 suspend fun connect(touch: Boolean, compatibility: Boolean, hwDecode: Boolean = initialHardwareDecode) = withContext(Dispatchers.IO) {
                     attemptDriveGrant.connect { grantedMode ->
-                        val connected = RdpConnector.connectDevice(
+                        val newId = RdpConnector.connectSession(
                             connectionEndpoint.host, connectionEndpoint.port, connectionUsername, connectionPassword,
                             connectionDomain, connectionEndpoint.effectiveServerName, size.width, size.height,
                             touch, compatibility, expectedFingerprint.orEmpty(),
@@ -494,19 +635,52 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                             remoteAppArgs = device.remoteAppArgs,
                             remoteAppWorkDir = device.remoteAppWorkDir
                         )
-                        connected to RdpConnector.sessionGeneration()
+                        if (newId > 0L) createdSessionId = newId
+                        (newId > 0L) to RdpConnector.sessionGeneration()
                     }
+                }
+                suspend fun registerOwnSession() {
+                    val id = createdSessionId
+                    if (id > 0L) {
+                        val stale = MultiSessionManager.sessions.value
+                            .filter { it.deviceId == device.id && it.sessionId != id }
+                            .map { it.sessionId }
+                        ownSessionId = id
+                        MultiSessionManager.register(MultiSessionEntry(
+                            sessionId = id, deviceId = device.id, name = device.name,
+                            hostPort = "${connectionEndpoint.host}:${connectionEndpoint.port}"
+                        ))
+                        if (stale.isNotEmpty()) {
+                            withContext(Dispatchers.IO) { stale.forEach { RdpConnector.closeSession(it) } }
+                        }
+                    }
+                }
+                suspend fun retryConnect(touch: Boolean, compatibility: Boolean, hwDecode: Boolean = initialHardwareDecode): Boolean {
+                    val previous = ownSessionId
+                    ownSessionId = 0L
+                    if (previous > 0L) {
+                        MultiSessionManager.remove(previous)
+                        withContext(Dispatchers.IO) { RdpConnector.closeSession(previous) }
+                    }
+                    val ok = connect(touch, compatibility, hwDecode)
+                    if (ok) registerOwnSession()
+                    return ok
                 }
                 if (!connect(true, false, initialHardwareDecode)) {
                     status = withContext(Dispatchers.IO) { RdpConnector.getStatus() }
                     connecting = false
                     // A rejected TLS handshake may carry a certificate challenge.
                     // Keep its generation alive until an explicit decision/retry.
+                } else {
+                    registerOwnSession()
                 }
                 var compatibilityRetried = false
                 var hwFallbackRetried = false
                 var transferSetupTried = false
                 while (isActive) {
+                    val observingOwn = ownSessionId <= 0L ||
+                        withContext(Dispatchers.IO) { RdpConnector.activeSessionId() } == ownSessionId
+                    if (!observingOwn) { delay(1000); continue }
                     val snapshot = withContext(Dispatchers.IO) {
                         SessionConnectionSnapshot(
                             status = RdpConnector.getStatus(),
@@ -607,8 +781,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                         preferences.edit().putBoolean("hardware_decode", false).apply()
                         if (permitsAutomaticActivationRetry(connectionSharedDriveMode)) {
                             connecting = true
-                            withContext(Dispatchers.IO) { RdpConnector.disconnect() }
-                            if (!connect(true, false, false)) connecting = false
+                            if (!retryConnect(true, false, false)) connecting = false
                         } else {
                             connecting = false
                         }
@@ -620,8 +793,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                             compatibilityRetried = true
                             status = context.getString(R.string.touch_compat_retry)
                             connecting = true
-                            withContext(Dispatchers.IO) { RdpConnector.disconnect() }
-                            if (!connect(false, true, false)) connecting = false
+                            if (!retryConnect(false, true, false)) connecting = false
                         } else {
                             // Reusing a captured grant here could resurrect drive access after a
                             // concurrent Stop sharing. No automatic new drive-enabled generation.
@@ -639,9 +811,17 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                     transferController?.close()
                     transferController = null
                     input.shutdownAndJoin()
-                    RdpConnector.disconnect()
-                    // Task 2: Stop foreground service when session ends
-                    RdpSessionForegroundService.stop(context.applicationContext)
+                    val ownId = ownSessionId
+                    ownSessionId = 0L
+                    MultiSessionManager.remove(ownId)
+                    if (ownId > 0L) RdpConnector.closeSession(ownId)
+                    val otherSessionsAlive = MultiSessionManager.sessions.value.isNotEmpty()
+                    if (!otherSessionsAlive || userRequestedDisconnect) {
+                        // Real disconnect / last session ended: reset the whole multi-connect group.
+                        MultiSessionManager.clear()
+                        RdpConnector.disconnect()
+                        RdpSessionForegroundService.stop(context.applicationContext)
+                    }
                 }
             }
         }
@@ -659,6 +839,12 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         input.shutdown()
         isConnected = false
         connecting = true
+        val previous = ownSessionId
+        ownSessionId = 0L
+        if (previous > 0L) {
+            MultiSessionManager.remove(previous)
+            uiScope.launch(Dispatchers.IO) { RdpConnector.closeSession(previous) }
+        }
         if (!automatic) {
             autoReconnectActive = false
             autoReconnectAttempts = 0
@@ -1005,9 +1191,10 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
             }
         },
         windowOverlay = {
-            if (!isConnected) {
+            if (!isConnected || multiConnectInProgress) {
                 ConnectionLoadingOverlay(
-                    status = if (autoReconnectActive) {
+                    status = if (multiConnectInProgress) multiConnectStatus.ifBlank { context.getString(R.string.connecting) }
+                    else if (autoReconnectActive) {
                         context.getString(
                             R.string.reconnecting_to_device,
                             device.name,
@@ -1015,7 +1202,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                         )
                     } else UiMessages.text(context, status),
                     detail = if (autoReconnectActive) reconnectErrorCaption else RdpConnector.disconnectInfo(),
-                    connecting = connecting || autoReconnectActive,
+                    connecting = connecting || autoReconnectActive || multiConnectInProgress,
                     autoReconnectActive = autoReconnectActive,
                     onReconnect = { showReconnect = true },
                     onCancelAutoReconnect = ::cancelAutoReconnect,
@@ -1026,7 +1213,7 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 )
             }
         },
-        windowOverlayVisible = !isConnected,
+        windowOverlayVisible = !isConnected || multiConnectInProgress,
         toolbar = {
             if (!isInPictureInPicture) Surface(tonalElevation = 6.dp) {
                 if (compactLandscape) Column(Modifier.fillMaxWidth()) {
@@ -1097,9 +1284,15 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 dockState = hudDockState,
                 viewportWidthPx = localDesktopSize.width.takeIf { it > 0 } ?: viewportSize.width,
                 viewportHeightPx = localDesktopSize.height.takeIf { it > 0 } ?: viewportSize.height,
-                input = input,
-                deviceName = device.name,
-                peerIsUnix = peerIsUnix,
+        input = input,
+        deviceName = multiSessions.firstOrNull { it.sessionId == multiActiveId }?.name ?: device.name,
+        sessionHostPort = multiSessions.firstOrNull { it.sessionId == multiActiveId }?.hostPort ?: "${device.host}:${device.port}",
+        sessionPingMs = multiSessions.firstOrNull { it.sessionId == multiActiveId }?.pingMs ?: -1,
+        sessions = multiSessions,
+        activeSessionId = multiActiveId,
+        onSelectSession = { id -> switchSession(id) },
+        onMultiConnect = { showMultiConnect = true },
+        peerIsUnix = peerIsUnix,
                 fullscreen = fullscreen,
                 imeVisible = imeVisible || imeHeightPx > 0,
                 pointerMode = pointerMode,
@@ -1308,6 +1501,47 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
             onDismiss = { showDiagnostics = false }
         ) {
             Text(diagnostics, modifier = Modifier.verticalScroll(rememberScrollState()), style = SDeckType.meta.copy(color = SDeckTheme.colors.textPrimary))
+        }
+    }
+    if (showMultiConnect) {
+        val excluded = multiSessions.map { it.deviceId }.toSet() + device.id
+        val candidates = multiConnectDevices.filter { it.id !in excluded }
+        SDeckDialog(
+            onDismissRequest = { showMultiConnect = false },
+            title = context.getString(R.string.multi_connect_title),
+            dismissText = context.getString(R.string.close),
+            onDismiss = { showMultiConnect = false }
+        ) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(SDeckSpace.s8)
+            ) {
+                Text(context.getString(R.string.multi_connect_hint),
+                    style = SDeckType.meta.copy(color = SDeckTheme.colors.textSecondary))
+                if (candidates.isEmpty()) {
+                    Text(context.getString(R.string.multi_connect_empty),
+                        style = SDeckType.body.copy(color = SDeckTheme.colors.textTertiary))
+                } else {
+                    candidates.forEach { candidate ->
+                        Surface(
+                            color = SDeckTheme.colors.surfaceElevated,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, SDeckTheme.colors.border),
+                            modifier = Modifier.fillMaxWidth().clickable { startMultiConnect(candidate) }
+                        ) {
+                            Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                Text(candidate.name,
+                                    style = SDeckType.body.copy(color = SDeckTheme.colors.textPrimary),
+                                    maxLines = 1)
+                                Text("${candidate.host}:${candidate.port}",
+                                    style = SDeckType.meta.copy(color = SDeckTheme.colors.textSecondary,
+                                        fontFamily = SDeckType.mono),
+                                    maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
     }

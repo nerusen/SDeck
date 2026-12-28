@@ -131,6 +131,7 @@ struct RdpSession {
     JavaVM* java_vm;
     jobject java_connector;
     jmethodID disconnected_callback;
+    jmethodID session_disconnected_callback;
     jmethodID cursor_shape_updated, cursor_hidden, cursor_default, cursor_position_updated;
     int touch_available;
     RdpgfxClientContext* gfx;
@@ -166,13 +167,94 @@ struct RdpSession {
     uint8_t held_keys[3][256], held_buttons[3], held_touches[256];
     int touch_x[256], touch_y[256], mouse_x, mouse_y;
 };
-static RdpSession* g_session;
+static RdpSession* g_session; /* Active session served by legacy single-session JNI surface. */
+#define RDPSYNC_MAX_SESSIONS 4
+static RdpSession* g_sessions[RDPSYNC_MAX_SESSIONS] = { NULL };
+static int g_session_count = 0;
 static atomic_uint_fast64_t g_sessionGeneration = 0;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 /* Serializes connection replacement without holding g_lock while joining. */
 static pthread_mutex_t g_lifecycle_lock = PTHREAD_MUTEX_INITIALIZER;
 static char g_startup_error[1024];
 static char g_runtime_home[PATH_MAX], g_runtime_cache[PATH_MAX];
+
+static int session_is_registered(const RdpSession* s) {
+    pthread_mutex_lock(&g_lock);
+    int result = 0;
+    for (int i = 0; i < RDPSYNC_MAX_SESSIONS; ++i) {
+        if (g_sessions[i] == s) { result = 1; break; }
+    }
+    pthread_mutex_unlock(&g_lock);
+    return result;
+}
+
+/* Registers s and makes it the active session. Returns session id or 0 when table is full. */
+static int64_t session_register(RdpSession* s) {
+    pthread_mutex_lock(&g_lock);
+    int slot = -1;
+    for (int i = 0; i < RDPSYNC_MAX_SESSIONS; ++i) {
+        if (!g_sessions[i]) { slot = i; break; }
+    }
+    if (slot < 0) {
+        pthread_mutex_unlock(&g_lock);
+        return 0;
+    }
+    g_sessions[slot] = s;
+    g_session_count++;
+    g_session = s;
+    pthread_mutex_unlock(&g_lock);
+    return s->generation;
+}
+
+/* Removes s from registry and promotes another live session when s was active. */
+static int session_unregister(RdpSession* s) {
+    pthread_mutex_lock(&g_lock);
+    int found = 0;
+    for (int i = 0; i < RDPSYNC_MAX_SESSIONS; ++i) {
+        if (g_sessions[i] == s) {
+            g_sessions[i] = NULL;
+            g_session_count--;
+            found = 1;
+        }
+    }
+    if (found && g_session == s) {
+        g_session = NULL;
+        for (int i = RDPSYNC_MAX_SESSIONS - 1; i >= 0; --i) {
+            if (g_sessions[i]) { g_session = g_sessions[i]; break; }
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+    return found;
+}
+
+static int session_is_active(const RdpSession* s) {
+    pthread_mutex_lock(&g_lock);
+    int result = g_session == s;
+    pthread_mutex_unlock(&g_lock);
+    return result;
+}
+
+static int session_index_by_id_locked(int64_t id) {
+    for (int i = 0; i < RDPSYNC_MAX_SESSIONS; ++i) {
+        if (g_sessions[i] && g_sessions[i]->generation == id) return i;
+    }
+    return -1;
+}
+
+static int64_t session_active_id(void) {
+    pthread_mutex_lock(&g_lock);
+    int64_t id = g_session ? g_session->generation : 0;
+    pthread_mutex_unlock(&g_lock);
+    return id;
+}
+
+int rdpsync_active_generation_matches(int64_t generation) {
+    pthread_mutex_lock(&g_lock);
+    const int match = g_session != NULL && g_session->generation == generation;
+    pthread_mutex_unlock(&g_lock);
+    return match;
+}
+
 static UINT rail_server_handshake(RailClientContext* rail, const RAIL_HANDSHAKE_ORDER* handshake);
 static UINT rail_server_execute_result(RailClientContext* rail,
                                        const RAIL_EXEC_RESULT_ORDER* result);
@@ -549,9 +631,9 @@ static void ptr_Free(rdpContext* context, rdpPointer* pointer) {
 static BOOL ptr_Set(rdpContext* context, rdpPointer* pointer) {
     AppPointer* custom = (AppPointer*)pointer;
     RdpSession* session = s_from_ctx(context);
-    if (!custom || !custom->rgbaData || !session || !session->java_connector ||
-        !session->cursor_shape_updated || custom->rgbaSize > INT32_MAX)
-        return FALSE;
+    if (!custom || !custom->rgbaData || !session || !session_is_active(session) ||
+        !session->java_connector || !session->cursor_shape_updated || custom->rgbaSize > INT32_MAX)
+        return TRUE;
     int attached = 0;
     JNIEnv* env = session_jni_env(session, &attached);
     if (!env) return FALSE;
@@ -575,7 +657,8 @@ static BOOL ptr_Set(rdpContext* context, rdpPointer* pointer) {
 
 static BOOL ptr_SetNull(rdpContext* context) {
     RdpSession* session = s_from_ctx(context);
-    if (!session || !session->java_connector || !session->cursor_hidden) return FALSE;
+    if (!session || !session_is_active(session) || !session->java_connector || !session->cursor_hidden)
+        return TRUE;
     int attached = 0;
     JNIEnv* env = session_jni_env(session, &attached);
     if (!env) return FALSE;
@@ -587,7 +670,8 @@ static BOOL ptr_SetNull(rdpContext* context) {
 
 static BOOL ptr_SetDefault(rdpContext* context) {
     RdpSession* session = s_from_ctx(context);
-    if (!session || !session->java_connector || !session->cursor_default) return FALSE;
+    if (!session || !session_is_active(session) || !session->java_connector || !session->cursor_default)
+        return TRUE;
     int attached = 0;
     JNIEnv* env = session_jni_env(session, &attached);
     if (!env) return FALSE;
@@ -599,9 +683,9 @@ static BOOL ptr_SetDefault(rdpContext* context) {
 
 static BOOL ptr_SetPosition(rdpContext* context, UINT32 x, UINT32 y) {
     RdpSession* session = s_from_ctx(context);
-    if (!session || !session->java_connector || !session->cursor_position_updated ||
-        x > INT32_MAX || y > INT32_MAX)
-        return FALSE;
+    if (!session || !session_is_active(session) || !session->java_connector ||
+        !session->cursor_position_updated || x > INT32_MAX || y > INT32_MAX)
+        return TRUE;
     int attached = 0;
     JNIEnv* env = session_jni_env(session, &attached);
     if (!env) return FALSE;

@@ -138,6 +138,7 @@ class RdpSessionForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun stopSession() {
+        com.rdp.sync.ui.rdp.MultiSessionManager.clear()
         com.rdp.sync.network.RdpConnector.disconnect()
         releaseSessionLocks()
         ServiceCompat.stopForeground(this, STOP_FOREGROUND_REMOVE)

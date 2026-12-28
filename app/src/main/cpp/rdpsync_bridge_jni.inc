@@ -63,6 +63,11 @@ static void notify_disconnected(RdpSession* s, UINT32 error_code, UINT32 error_i
     if (message) {
         (*env)->CallVoidMethod(env, s->java_connector, s->disconnected_callback, (jint)error_code, message);
         if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        if (s->session_disconnected_callback) {
+            (*env)->CallVoidMethod(env, s->java_connector, s->session_disconnected_callback,
+                (jlong)s->generation, (jint)error_code, message);
+            if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        }
         (*env)->DeleteLocalRef(env, message);
     }
     if (attached) (*s->java_vm)->DetachCurrentThread(s->java_vm);
@@ -71,7 +76,6 @@ static void notify_disconnected(RdpSession* s, UINT32 error_code, UINT32 error_i
 static void* thread_fn(void* arg) {
     RdpSession* s = arg;
     freerdp* instance = s->instance;
-    const uint64_t myGen = (uint64_t)s->generation;
     s_status(s, "正在连接...");
     const BOOL session_ready = s_from_ctx(instance->context) == s;
     const BOOL callback_ready = instance->VerifyX509Certificate == verify_x509_certificate;
@@ -103,8 +107,7 @@ static void* thread_fn(void* arg) {
     atomic_store(&s->ever_connected, 1);
     atomic_store(&s->connected, 1);
     s_status(s, "已连接");
-    while (!atomic_load(&s->terminating) &&
-           myGen == atomic_load(&g_sessionGeneration)) {
+    while (!atomic_load(&s->terminating) && session_is_registered(s)) {
         if (s->wake_event) ResetEvent(s->wake_event);
         int transfer_sent = 0;
         if (rdpsync_transfer_pump_ex(s->transfer, &transfer_sent) != CHANNEL_RC_OK) { s_error(s, "文件传输通道发送失败"); break; }
@@ -366,21 +369,12 @@ static BOOL normalize_remote_app_program(const char* configured, char* normalize
     const int length = snprintf(normalized, size, "||%s", alias);
     return length >= 0 && (size_t)length < size;
 }
-static jint rdpsync_native_connect(
+static int64_t rdpsync_native_connect(
     JNIEnv* env, jobject obj, jstring jhost, jint port, jstring juser, jstring jpassword,
     jstring jdomain, jstring jserver_name, jint width, jint height, jboolean touch, jboolean compatibility,
     jstring jexpected_fingerprint, jboolean transfer_enabled, jint shared_space_mode,
     jint scaling_percent, jstring jlaunch_mode, jstring jremote_app_program,
     jstring jremote_app_args, jstring jremote_app_workdir) {
-    /* Even a rejected new request invalidates an earlier UI trust challenge. */
-    pthread_mutex_lock(&g_lock);
-    if (g_session) {
-        pthread_mutex_lock(&g_session->mutex);
-        g_session->certificate_challenge = 0; g_session->certificate_verified = 0;
-        g_session->certificate_superseded = 1;
-        pthread_mutex_unlock(&g_session->mutex);
-    }
-    pthread_mutex_unlock(&g_lock);
     if (shared_space_mode < 0 || shared_space_mode > 2) return 0;
     uint32_t workspace_status = 0;
     RdpWorkspace* workspace = shared_space_mode ? active_drive_workspace_require(env, &workspace_status) : NULL;
@@ -402,7 +396,7 @@ static jint rdpsync_native_connect(
     const char* remote_app_program = jremote_app_program ? (*env)->GetStringUTFChars(env, jremote_app_program, NULL) : NULL;
     const char* remote_app_args = jremote_app_args ? (*env)->GetStringUTFChars(env, jremote_app_args, NULL) : NULL;
     const char* remote_app_workdir = jremote_app_workdir ? (*env)->GetStringUTFChars(env, jremote_app_workdir, NULL) : NULL;
-    int result = 0;
+    int64_t result = 0;
     if (!host || !user || !password || !domain || (jserver_name && !server_name) ||
         (jexpected_fingerprint && !expected_pin)) goto release;
     if (!*host || strlen(host) >= 256 || (server_name && strlen(server_name) >= 256)) goto release;
@@ -415,10 +409,15 @@ static jint rdpsync_native_connect(
     const char* failure_stage = "运行目录";
     if (!g_runtime_home[0]) goto failure;
     pthread_mutex_lock(&g_lock);
-    RdpSession* previous = g_session; g_session = NULL;
-    g_startup_error[0] = 0;
+    const int capacity_full = g_session_count >= RDPSYNC_MAX_SESSIONS;
+    if (!capacity_full) g_startup_error[0] = 0;
     pthread_mutex_unlock(&g_lock);
-    session_destroy(previous);
+    if (capacity_full) {
+        pthread_mutex_lock(&g_lock);
+        snprintf(g_startup_error, sizeof(g_startup_error), "已达到最大同时连接数 (%d)", RDPSYNC_MAX_SESSIONS);
+        pthread_mutex_unlock(&g_lock);
+        goto unlock;
+    }
     failure_stage = "会话内存";
     RdpSession* session = calloc(1, sizeof(RdpSession));
     if (!session) goto failure;
@@ -450,6 +449,9 @@ static jint rdpsync_native_connect(
         "onCursorPositionUpdated", "(II)V");
     session->disconnected_callback = (*env)->GetMethodID(env, callback_class,
         "onDisconnected", "(ILjava/lang/String;)V");
+    session->session_disconnected_callback = (*env)->GetMethodID(env, callback_class,
+        "onSessionDisconnected", "(JILjava/lang/String;)V");
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     (*env)->DeleteLocalRef(env, callback_class);
     if (!session->cursor_shape_updated || !session->cursor_hidden || !session->cursor_default ||
         !session->cursor_position_updated || !session->disconnected_callback) {
@@ -535,13 +537,17 @@ static jint rdpsync_native_connect(
     s_diag(session, compatibility ? "connection=compatibility-retry" : "display-control=requested");
     s_diag(session, touch && !compatibility ? "rdpei=requested" : "rdpei=disabled");
     s_status(session, "正在连接...");
+    failure_stage = "会话表";
+    result = session_register(session);
+    if (!result) goto failure;
     failure_stage = "协议线程";
     if (pthread_create(&session->thread, NULL, thread_fn, session) != 0) {
-        session_destroy(session); goto failure;
+        session_unregister(session);
+        result = 0;
+        session_destroy(session);
+        goto failure;
     }
     session->thread_started = 1;
-    pthread_mutex_lock(&g_lock); g_session = session; pthread_mutex_unlock(&g_lock);
-    result = 1;
     goto unlock;
 failure:
     pthread_mutex_lock(&g_lock);
@@ -569,7 +575,7 @@ JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect7(
     jboolean compatibility, jstring fingerprint, jboolean transfer, jint shared_space_mode) {
     return rdpsync_native_connect(env, obj, host, port, user, password, domain, server_name,
         width, height, touch, compatibility, fingerprint, transfer, shared_space_mode, 100,
-        NULL, NULL, NULL, NULL);
+        NULL, NULL, NULL, NULL) > 0 ? 1 : 0;
 }
 JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect8(
     JNIEnv* e, jobject o, jstring h, jint p, jstring u, jstring pw, jstring d, jstring n,
@@ -581,7 +587,7 @@ JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect8(
     atomic_store(&g_next_clipboard_sync, clipboardSync ? 1 : 0);
     atomic_store(&g_next_remote_audio, remoteAudio ? 1 : 0);
     return rdpsync_native_connect(e, o, h, p, u, pw, d, n, w, hh, t, compat, pin,
-        transfer, shared_space_mode, 100, NULL, NULL, NULL, NULL);
+        transfer, shared_space_mode, 100, NULL, NULL, NULL, NULL) > 0 ? 1 : 0;
 }
 JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect9(
     JNIEnv* e, jobject o, jstring h, jint p, jstring u, jstring pw, jstring d, jstring n,
@@ -592,7 +598,7 @@ JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect9(
     atomic_store(&g_next_clipboard_sync, clipboardSync ? 1 : 0);
     atomic_store(&g_next_remote_audio, remoteAudio ? 1 : 0);
     return rdpsync_native_connect(e, o, h, p, u, pw, d, n, w, hh, t, compat, pin,
-        transfer, shared_space_mode, scaling_percent, NULL, NULL, NULL, NULL);
+        transfer, shared_space_mode, scaling_percent, NULL, NULL, NULL, NULL) > 0 ? 1 : 0;
 }
 JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect10(
     JNIEnv* e, jobject o, jstring h, jint p, jstring u, jstring pw, jstring d, jstring n,
@@ -604,6 +610,19 @@ JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect10(
     atomic_store(&g_next_clipboard_sync, clipboardSync ? 1 : 0);
     atomic_store(&g_next_remote_audio, remoteAudio ? 1 : 0);
     return rdpsync_native_connect(e, o, h, p, u, pw, d, n, w, hh, t, compat, pin,
+        transfer, shared_space_mode, scaling_percent, launchMode, remoteAppProgram,
+        remoteAppArgs, remoteAppWorkDir) > 0 ? 1 : 0;
+}
+JNIEXPORT jlong JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect11(
+    JNIEnv* e, jobject o, jstring h, jint p, jstring u, jstring pw, jstring d, jstring n,
+    jint w, jint hh, jboolean t, jboolean compat, jstring pin, jboolean transfer,
+    jint shared_space_mode, jboolean hardwareDecode, jboolean clipboardSync,
+    jboolean remoteAudio, jboolean adminMode, jint scaling_percent,
+    jstring launchMode, jstring remoteAppProgram, jstring remoteAppArgs, jstring remoteAppWorkDir) {
+    (void)hardwareDecode; (void)adminMode;
+    atomic_store(&g_next_clipboard_sync, clipboardSync ? 1 : 0);
+    atomic_store(&g_next_remote_audio, remoteAudio ? 1 : 0);
+    return (jlong)rdpsync_native_connect(e, o, h, p, u, pw, d, n, w, hh, t, compat, pin,
         transfer, shared_space_mode, scaling_percent, launchMode, remoteAppProgram,
         remoteAppArgs, remoteAppWorkDir);
 }
@@ -628,14 +647,122 @@ JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeConnect(JNIE
 }
 JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeDisconnect(JNIEnv* e,jobject o) {
     (void)e; (void)o;
+    /* Full reset: terminate every live registered session. Required when the user
+     * explicitly disconnects or removes the app from recents/background. */
     pthread_mutex_lock(&g_lifecycle_lock);
     (void)atomic_fetch_add(&g_sessionGeneration, 1);
+    RdpSession* draining[RDPSYNC_MAX_SESSIONS];
+    int count = 0;
     pthread_mutex_lock(&g_lock);
-    RdpSession* old = g_session; g_session = NULL;
+    for (int i = 0; i < RDPSYNC_MAX_SESSIONS; ++i) {
+        if (g_sessions[i]) { draining[count++] = g_sessions[i]; g_sessions[i] = NULL; }
+    }
+    g_session_count = 0;
+    g_session = NULL;
     pthread_mutex_unlock(&g_lock);
-    session_destroy(old);
+    for (int i = 0; i < count; ++i) session_destroy(draining[i]);
     pthread_mutex_unlock(&g_lifecycle_lock);
     return 0;
+}
+JNIEXPORT jlong JNICALL Java_com_rdp_sync_network_RdpConnector_nativeActiveSessionId(JNIEnv* e,jobject o) {
+    (void)e;(void)o;
+    return (jlong)session_active_id();
+}
+JNIEXPORT jboolean JNICALL Java_com_rdp_sync_network_RdpConnector_nativeSetActiveSession(JNIEnv* e,jobject o,jlong id) {
+    (void)e;(void)o;
+    pthread_mutex_lock(&g_lock);
+    int ok = 0;
+    int idx = session_index_by_id_locked((int64_t)id);
+    if (idx >= 0) { g_session = g_sessions[idx]; ok = 1; }
+    pthread_mutex_unlock(&g_lock);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeCloseSession(JNIEnv* e,jobject o,jlong id) {
+    (void)e;(void)o;
+    pthread_mutex_lock(&g_lifecycle_lock);
+    pthread_mutex_lock(&g_lock);
+    RdpSession* target = NULL;
+    for (int i = 0; i < RDPSYNC_MAX_SESSIONS; ++i) {
+        if (g_sessions[i] && g_sessions[i]->generation == (int64_t)id) { target = g_sessions[i]; break; }
+    }
+    int found = target != NULL;
+    pthread_mutex_unlock(&g_lock);
+    if (found) {
+        session_unregister(target);
+        session_destroy(target);
+    }
+    pthread_mutex_unlock(&g_lifecycle_lock);
+    return found ? 0 : -1;
+}
+JNIEXPORT jlongArray JNICALL Java_com_rdp_sync_network_RdpConnector_nativeLiveSessionIds(JNIEnv* env,jobject o) {
+    (void)o;
+    jlong ids[RDPSYNC_MAX_SESSIONS];
+    int n = 0;
+    pthread_mutex_lock(&g_lock);
+    for (int i = 0; i < RDPSYNC_MAX_SESSIONS; ++i) {
+        if (g_sessions[i]) ids[n++] = (jlong)g_sessions[i]->generation;
+    }
+    pthread_mutex_unlock(&g_lock);
+    jlongArray result = (*env)->NewLongArray(env, n);
+    if (result) (*env)->SetLongArrayRegion(env, result, 0, n, ids);
+    return result;
+}
+JNIEXPORT jboolean JNICALL Java_com_rdp_sync_network_RdpConnector_nativeIsSessionAlive(JNIEnv* e,jobject o,jlong id) {
+    (void)e;(void)o;
+    int alive = 0;
+    pthread_mutex_lock(&g_lock);
+    for (int i = 0; i < RDPSYNC_MAX_SESSIONS; ++i) {
+        if (g_sessions[i] && g_sessions[i]->generation == (int64_t)id) {
+            alive = !atomic_load(&g_sessions[i]->terminating) &&
+                (atomic_load(&g_sessions[i]->connected) || !atomic_load(&g_sessions[i]->connect_finished));
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+    return alive ? JNI_TRUE : JNI_FALSE;
+}
+JNIEXPORT jboolean JNICALL Java_com_rdp_sync_network_RdpConnector_nativeSessionConnected(JNIEnv* e,jobject o,jlong id) {
+    (void)e;(void)o;
+    int connected = 0;
+    pthread_mutex_lock(&g_lock);
+    for (int i = 0; i < RDPSYNC_MAX_SESSIONS; ++i) {
+        if (g_sessions[i] && g_sessions[i]->generation == (int64_t)id) {
+            connected = atomic_load(&g_sessions[i]->connected) != 0;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+    return connected ? JNI_TRUE : JNI_FALSE;
+}
+JNIEXPORT jstring JNICALL Java_com_rdp_sync_network_RdpConnector_nativeSessionStatus(JNIEnv* e,jobject o,jlong id) {
+    (void)o;
+    char text[4096] = "未连接";
+    pthread_mutex_lock(&g_lock);
+    for (int i = 0; i < RDPSYNC_MAX_SESSIONS; ++i) {
+        if (g_sessions[i] && g_sessions[i]->generation == (int64_t)id) {
+            pthread_mutex_lock(&g_sessions[i]->mutex);
+            snprintf(text, sizeof(text), "%s", g_sessions[i]->last_error[0] ? g_sessions[i]->last_error : g_sessions[i]->status);
+            pthread_mutex_unlock(&g_sessions[i]->mutex);
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+    return (*e)->NewStringUTF(e, text);
+}
+JNIEXPORT jint JNICALL Java_com_rdp_sync_network_RdpConnector_nativeSessionPing(JNIEnv* e,jobject o,jlong id) {
+    (void)e;(void)o;
+    int rtt = -1;
+    pthread_mutex_lock(&g_lock);
+    for (int i = 0; i < RDPSYNC_MAX_SESSIONS; ++i) {
+        if (g_sessions[i] && g_sessions[i]->generation == (int64_t)id) {
+            pthread_mutex_lock(&g_sessions[i]->mutex);
+            rtt = g_sessions[i]->rtt_ms;
+            pthread_mutex_unlock(&g_sessions[i]->mutex);
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+    return rtt;
 }
 JNIEXPORT jobjectArray JNICALL Java_com_rdp_sync_network_RdpConnector_nativeGetCertificateChallenge(JNIEnv* env,jobject obj) {
     (void)obj;
