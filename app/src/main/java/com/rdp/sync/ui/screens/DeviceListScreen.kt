@@ -4,8 +4,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.selection.toggleable
@@ -125,21 +127,19 @@ fun DeviceListScreen(
         }
     }
 
-    val orderedDevices = remember(uiState.devices, pinnedDeviceId) {
-        uiState.devices.sortedByDescending { it.id == pinnedDeviceId }
+    val pinnedDevice = remember(uiState.devices, pinnedDeviceId) {
+        uiState.devices.firstOrNull { it.id == pinnedDeviceId }
     }
-    val cardDevices = remember(orderedDevices) { orderedDevices.map { it.toCardUi() } }
-    val hero = remember(cardDevices) { cardDevices.firstOrNull() }
-    val showHero = hero != null && !reorderMode && searchQuery.isEmpty()
-    val filteredDevices = remember(orderedDevices, searchQuery) {
-        if (searchQuery.isEmpty()) orderedDevices
-        else orderedDevices.filter {
+    val showPinned = pinnedDevice != null && !reorderMode && searchQuery.isEmpty()
+    val filteredDevices = remember(uiState.devices, searchQuery) {
+        if (searchQuery.isEmpty()) uiState.devices
+        else uiState.devices.filter {
             it.name.contains(searchQuery, ignoreCase = true) ||
             it.host.contains(searchQuery, ignoreCase = true)
         }
     }
-    val rest = remember(filteredDevices, hero?.id, showHero) {
-        if (showHero) filteredDevices.filter { it.id != hero!!.id } else filteredDevices
+    val gridDevices = remember(filteredDevices, pinnedDevice, showPinned) {
+        if (showPinned) filteredDevices.filter { it.id != pinnedDevice!!.id } else filteredDevices
     }
 
     Box {
@@ -179,31 +179,42 @@ fun DeviceListScreen(
                         EmptyState(onAddDevice)
                     }
                 } else {
-                    LazyColumn(
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
                         contentPadding = PaddingValues(
                             start = safe.calculateStartPadding(dir) + SDeckSpace.s16,
                             top = SDeckSpace.s16,
                             end = safe.calculateEndPadding(dir) + SDeckSpace.s16,
                             bottom = safe.calculateBottomPadding() + 72.dp + SDeckSpace.s32,
                         ),
+                        horizontalArrangement = Arrangement.spacedBy(SDeckSpace.s12),
                         verticalArrangement = Arrangement.spacedBy(SDeckSpace.s16),
                     ) {
-                        if (showHero) {
-                            item(key = "hero") {
-                                HeroDeviceCard(
-                                    device = hero!!,
-                                    label = stringResource(R.string.device_hero_quick),
-                                    onConnect = { onConnectDevice(hero.id) },
-                                    onOpenDetail = { onDeviceClick(hero.id) },
-                                    pinned = hero.id == pinnedDeviceId,
-                                    probeResult = probeResults[hero.id] ?: ServerProbeResult.Checking,
-                                    onTogglePin = { togglePinnedDevice(hero.id) },
-                                    openLabel = stringResource(R.string.device_open_details),
+                        if (showPinned) {
+                            item(key = "pinned-header", span = { GridItemSpan(maxLineSpan) }) {
+                                Text(
+                                    stringResource(R.string.pinned),
+                                    style = SDeckType.heading.copy(color = SDeckTheme.colors.textPrimary),
+                                    modifier = Modifier.padding(top = SDeckSpace.s8)
                                 )
                             }
+                            item(key = "pinned-device", span = { GridItemSpan(maxLineSpan) }) {
+                                pinnedDevice?.let { pinned ->
+                                    HeroDeviceCard(
+                                        device = pinned.toCardUi(),
+                                        label = stringResource(R.string.device_hero_quick),
+                                        onConnect = { onConnectDevice(pinned.id) },
+                                        onOpenDetail = { onDeviceClick(pinned.id) },
+                                        pinned = true,
+                                        probeResult = probeResults[pinned.id] ?: ServerProbeResult.Checking,
+                                        onTogglePin = { togglePinnedDevice(pinned.id) },
+                                        openLabel = stringResource(R.string.device_open_details),
+                                    )
+                                }
+                            }
                         }
-                        if (showHero && rest.isNotEmpty()) {
-                            item(key = "all-header") {
+                        if (showPinned && gridDevices.isNotEmpty()) {
+                            item(key = "all-header", span = { GridItemSpan(maxLineSpan) }) {
                                 Text(
                                     stringResource(R.string.device_list_all_devices),
                                     style = SDeckType.heading.copy(color = SDeckTheme.colors.textPrimary),
@@ -211,9 +222,13 @@ fun DeviceListScreen(
                                 )
                             }
                         }
-                        items(rest, key = { it.id }) { device ->
+                        items(
+                            gridDevices,
+                            key = { it.id },
+                            span = { GridItemSpan(if (reorderMode) maxLineSpan else 1) },
+                        ) { device ->
                             if (reorderMode) {
-                                val index = orderedDevices.indexOf(device)
+                                val index = uiState.devices.indexOf(device)
                                 OldDeviceCard(
                                     device = device,
                                     compact = false,
@@ -232,7 +247,8 @@ fun DeviceListScreen(
                                     probeResult = probeResults[device.id] ?: ServerProbeResult.Checking,
                                     onConnect = { onConnectDevice(device.id) },
                                     onOpenDetail = { onDeviceClick(device.id) },
-                                    onTogglePin = { togglePinnedDevice(device.id) }
+                                    onTogglePin = { togglePinnedDevice(device.id) },
+                                    compact = true,
                                 )
                             }
                         }

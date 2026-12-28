@@ -85,6 +85,7 @@ fun DevicePreviewCard(
     pinned: Boolean = false,
     probeResult: ServerProbeResult = ServerProbeResult.Checking,
     onTogglePin: () -> Unit = {},
+    compact: Boolean = false,
 ) {
     val context = LocalContext.current
     val c = SDeckTheme.colors
@@ -116,7 +117,7 @@ fun DevicePreviewCard(
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(168.dp)
+                .height(if (compact) 88.dp else 168.dp)
                 .clip(RectangleShape)
         ) {
             if (previewFile != null) {
@@ -170,15 +171,25 @@ fun DevicePreviewCard(
                 }
             }
             if (pinned) {
-                Row(
-                    Modifier.align(Alignment.TopEnd).padding(10.dp).clip(SDeckShape.control)
-                        .background(c.surfaceElevated).border(1.dp, c.border, SDeckShape.control)
-                        .padding(horizontal = 6.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Icon(Icons.Default.PushPin, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(12.dp))
-                    Text(stringResource(R.string.pinned), style = SDeckType.labelSmall.copy(color = c.textSecondary, fontSize = 11.sp))
+                if (compact) {
+                    Box(
+                        Modifier.align(Alignment.TopEnd).padding(8.dp).size(22.dp).clip(CircleShape)
+                            .background(c.surfaceElevated).border(1.dp, c.border, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.PushPin, contentDescription = stringResource(R.string.pinned), tint = c.accentPrimary, modifier = Modifier.size(12.dp))
+                    }
+                } else {
+                    Row(
+                        Modifier.align(Alignment.TopEnd).padding(10.dp).clip(SDeckShape.control)
+                            .background(c.surfaceElevated).border(1.dp, c.border, SDeckShape.control)
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(Icons.Default.PushPin, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(12.dp))
+                        Text(stringResource(R.string.pinned), style = SDeckType.labelSmall.copy(color = c.textSecondary, fontSize = 11.sp))
+                    }
                 }
             }
             Spacer(
@@ -191,13 +202,111 @@ fun DevicePreviewCard(
         }
         
         // Bottom footer
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        if (compact) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(
+                        Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(
+                                when (probeResult) {
+                                    is ServerProbeResult.Online -> c.success
+                                    is ServerProbeResult.Offline -> c.danger
+                                    ServerProbeResult.Checking -> c.warning
+                                }
+                            )
+                    )
+                    Text(
+                        device.name,
+                        style = SDeckType.titleMedium.copy(color = c.textPrimary),
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Box {
+                        Box(
+                            Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button) { menuExpanded = true },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Default.MoreVert,
+                                contentDescription = stringResource(R.string.device_details),
+                                tint = c.textTertiary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(if (pinned) R.string.unpin_connection else R.string.pin_connection)) },
+                                leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
+                                onClick = { menuExpanded = false; onTogglePin() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.device_details)) },
+                                onClick = { menuExpanded = false; onOpenDetail() }
+                            )
+                        }
+                    }
+                }
+                Text(
+                    device.hostPort,
+                    style = SDeckType.bodySmall.copy(color = c.textSecondary, fontFamily = SDeckType.mono),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = when (val result = probeResult) {
+                        is ServerProbeResult.Online -> stringResource(R.string.server_online_latency, result.latencyMs)
+                        is ServerProbeResult.Offline -> stringResource(R.string.server_offline)
+                        ServerProbeResult.Checking -> stringResource(R.string.server_checking)
+                    },
+                    style = SDeckType.labelSmall.copy(
+                        color = when (probeResult) {
+                            is ServerProbeResult.Online -> c.success
+                            is ServerProbeResult.Offline -> c.danger
+                            ServerProbeResult.Checking -> c.warning
+                        },
+                        fontFamily = SDeckType.mono
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(34.dp)
+                        .clip(SDeckShape.fab)
+                        .background(c.accentPrimary)
+                        .clickable(role = Role.Button, onClick = onConnect),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = c.onAccentPrimary, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        stringResource(R.string.action_connect),
+                        style = SDeckType.labelSmall.copy(color = c.onAccentPrimary),
+                        maxLines = 1
+                    )
+                }
+            }
+        } else {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
@@ -292,6 +401,7 @@ fun DevicePreviewCard(
             }
         }
     }
+}
 }
 
 @Composable
