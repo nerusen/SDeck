@@ -155,6 +155,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import com.rdp.sync.database.DeviceDatabase
+import com.rdp.sync.repository.DeviceRepository
 
 // Prevent a canceled screen's asynchronous teardown from disconnecting its successor.
 private val sessionOwnership = Mutex()
@@ -268,6 +269,9 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     val attemptNonce = remember(endpoint, attempt, credentialsUnavailable) { UUID.randomUUID().toString() }
     val trustGuard = remember(endpoint, attempt, credentialsUnavailable) { CertificateAttemptGuard() }
     val trustStore = remember(context.applicationContext) { CertificateTrustStore(AndroidCertificatePinStorage(context.applicationContext)) }
+    val deviceRepository = remember(context.applicationContext) {
+        DeviceRepository(DeviceDatabase.getDatabase(context.applicationContext))
+    }
     var pendingTrust by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf<PendingCertificateTrust?>(null) }
     var dismissedCertificateGeneration by remember(endpoint, attempt, credentialsUnavailable) { mutableLongStateOf(-1L) }
     var savingTrust by remember(endpoint, attempt, credentialsUnavailable) { mutableStateOf(false) }
@@ -410,14 +414,19 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
     var multiConnectDevices by remember { mutableStateOf<List<Device>>(emptyList()) }
     var multiConnectInProgress by remember { mutableStateOf(false) }
     var multiConnectStatus by remember { mutableStateOf("") }
+    var pendingMultiTrust by remember { mutableStateOf<PendingCertificateTrust?>(null) }
+    var multiTrustTarget by remember { mutableStateOf<Device?>(null) }
+    var multiTrustSessionId by remember { mutableLongStateOf(0L) }
+    var multiTrustSaving by remember { mutableStateOf(false) }
+    var multiTrustError by remember { mutableStateOf("") }
     val multiSessions by MultiSessionManager.sessions.collectAsState()
     val multiActiveId by MultiSessionManager.activeId.collectAsState()
 
     LaunchedEffect(showMultiConnect) {
         if (showMultiConnect) {
-            multiConnectDevices = withContext(Dispatchers.IO) {
-                DeviceDatabase.getDatabase(context).deviceDao().getSnapshot()
-            }
+            // Passwords are ciphertext in the raw DAO row; the repository decodes them
+            // exactly like the main connect path, otherwise RDP authentication fails.
+            multiConnectDevices = deviceRepository.getAllDevices().first()
         }
     }
 
@@ -463,23 +472,40 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
         }
     }
 
+    fun restoreOwnSession() {
+        val own = ownSessionId
+        if (own <= 0L) return
+        RdpConnector.setActiveSession(own)
+        MultiSessionManager.setActive(own)
+        desktopView?.clearFrame()
+        isConnected = RdpConnector.sessionConnected(own)
+        connecting = !isConnected && RdpConnector.isSessionAlive(own)
+        status = if (isConnected) context.getString(R.string.connected)
+            else RdpConnector.sessionStatus(own)
+    }
+
     fun startMultiConnect(target: Device) {
         if (target.id == device.id || ownSessionId <= 0L) return
-        if (multiSessions.any { it.deviceId == target.id }) {
+        if (multiSessions.any { it.deviceId == target.id && pendingMultiTrust == null }) {
             showMultiConnect = false
+            return
+        }
+        val targetEndpoint = CertificateEndpoint.of(target.id, target.host, target.port, target.rdpServerName)
+        if (target.credentialUnavailable || targetEndpoint == null) {
+            showMultiConnect = false
+            android.widget.Toast.makeText(context, context.getString(R.string.multi_connect_failed, target.name),
+                android.widget.Toast.LENGTH_SHORT).show()
             return
         }
         showMultiConnect = false
         multiConnectInProgress = true
         multiConnectStatus = context.getString(R.string.multi_connect_connecting, target.name)
         uiScope.launch {
+            val fingerprint = withContext(Dispatchers.IO) { trustStore.fingerprint(targetEndpoint) }.orEmpty()
             val started = withContext(Dispatchers.IO) {
                 try {
-                    val targetEndpoint = CertificateEndpoint.of(target.id, target.host, target.port, target.rdpServerName) ?: return@withContext 0L
-                    if (target.credentialUnavailable) return@withContext 0L
                     val targetLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
                     val display = DeviceDisplayResolution.resolve(context, target, appSettings, targetLandscape)
-                    val fingerprint = trustStore.fingerprint(targetEndpoint).orEmpty()
                     RdpConnector.connectSession(
                         host = targetEndpoint.host, port = targetEndpoint.port,
                         username = target.username, password = target.password, domain = target.domain,
@@ -512,10 +538,17 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
             MultiSessionManager.register(MultiSessionEntry(started, target.id, target.name,
                 "${target.host}:${target.port}"))
             val deadline = SystemClock.elapsedRealtime() + 90_000L
+            var trustProposal: PendingCertificateTrust? = null
             while (isActive && SystemClock.elapsedRealtime() < deadline) {
+                // New session is active while connecting, so its certificate challenge is visible here.
+                val challenge = withContext(Dispatchers.IO) { RdpConnector.certificateChallenge() }
+                if (challenge != null) {
+                    trustProposal = CertificateTrustPolicy.propose(targetEndpoint, attemptNonce, challenge.snapshot(), fingerprint)
+                    if (trustProposal != null) break
+                }
+                if (withContext(Dispatchers.IO) { RdpConnector.sessionConnected(started) }) break
                 val alive = withContext(Dispatchers.IO) { RdpConnector.isSessionAlive(started) }
                 if (!alive) break
-                if (withContext(Dispatchers.IO) { RdpConnector.sessionConnected(started) }) break
                 multiConnectStatus = withContext(Dispatchers.IO) { RdpConnector.sessionStatus(started) }
                 delay(200)
             }
@@ -529,15 +562,17 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                 multiConnectStatus = ""
                 status = context.getString(R.string.connected)
                 desktopView?.clearFrame()
+            } else if (trustProposal != null) {
+                pendingMultiTrust = trustProposal
+                multiTrustTarget = target
+                multiTrustSessionId = started
+                multiTrustError = ""
             } else {
-                withContext(Dispatchers.IO) {
-                    RdpConnector.closeSession(started)
-                    MultiSessionManager.remove(started)
-                    RdpConnector.setActiveSession(ownSessionId)
-                }
+                withContext(Dispatchers.IO) { RdpConnector.closeSession(started) }
+                MultiSessionManager.remove(started)
                 multiConnectInProgress = false
                 multiConnectStatus = ""
-                switchSession(ownSessionId)
+                restoreOwnSession()
                 android.widget.Toast.makeText(context, context.getString(R.string.multi_connect_failed, target.name),
                     android.widget.Toast.LENGTH_SHORT).show()
             }
@@ -1429,6 +1464,58 @@ fun RdpConnectionScreen(device: Device, initialSharedDriveMode: SharedDriveMode 
                         savingTrust = false
                         if (saved) reconnect()
                         else trustError = context.getString(R.string.trust_save_error)
+                    }
+                }
+            }
+        })
+    }
+    pendingMultiTrust?.let { pending ->
+        CertificateTrustDialog(pending, multiTrustSaving, multiTrustError, onCancel = {
+            if (!multiTrustSaving) {
+                val failedId = multiTrustSessionId
+                pendingMultiTrust = null
+                multiTrustTarget = null
+                multiTrustSessionId = 0L
+                multiTrustError = ""
+                multiConnectInProgress = false
+                multiConnectStatus = ""
+                uiScope.launch {
+                    withContext(Dispatchers.IO) {
+                        if (failedId > 0L) RdpConnector.closeSession(failedId)
+                    }
+                    MultiSessionManager.remove(failedId)
+                    restoreOwnSession()
+                }
+            }
+        }, onTrust = {
+            if (!multiTrustSaving) {
+                val target = multiTrustTarget
+                if (target != null) {
+                    multiTrustSaving = true
+                    multiTrustError = ""
+                    uiScope.launch {
+                        // Keep the failed B session active until approval reads its live challenge.
+                        val live = withContext(Dispatchers.IO) { RdpConnector.certificateChallenge()?.snapshot() }
+                        val saved = withContext(Dispatchers.IO) {
+                            trustStore.approve(pending, pending.endpoint, attemptNonce, live)
+                        }
+                        multiTrustSaving = false
+                        if (saved) {
+                            val failedId = multiTrustSessionId
+                            withContext(Dispatchers.IO) {
+                                if (failedId > 0L) RdpConnector.closeSession(failedId)
+                            }
+                            MultiSessionManager.remove(failedId)
+                            pendingMultiTrust = null
+                            multiTrustTarget = null
+                            multiTrustSessionId = 0L
+                            multiTrustError = ""
+                            multiConnectInProgress = false
+                            multiConnectStatus = ""
+                            startMultiConnect(target)
+                        } else {
+                            multiTrustError = context.getString(R.string.trust_save_error)
+                        }
                     }
                 }
             }
