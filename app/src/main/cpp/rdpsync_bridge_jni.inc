@@ -428,6 +428,7 @@ static int64_t rdpsync_native_connect(
     atomic_init(&session->surface_available, 1);
     session->rtt_ms = -1; session->bandwidth_kbps = -1;
     session->disp_state = compatibility ? -1 : 0;
+    session->compatibility_mode = compatibility ? 1 : 0;
     session->target_width = width;
     session->target_height = height;
     session->scaling_percent = scaling_percent;

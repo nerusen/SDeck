@@ -139,6 +139,7 @@ struct RdpSession {
     RdpDrive* drive;
     int file_transfer_enabled, text_bridge_enabled, peer_os_major, hw_h264_active, hw_h264_failed;
     int clipboard_sync_enabled, remote_audio_enabled, admin_mode_enabled;
+    int compatibility_mode;
     int intentional_server_logoff;
     RailClientContext* rail;
     pcRailServerHandshake rail_server_handshake;
@@ -1310,7 +1311,7 @@ static BOOL configure_session_profile(rdpSettings* settings, int width, int heig
     PROFILE_SETTING(bool, FreeRDP_RedirectParallelPorts, FALSE);
     PROFILE_SETTING(uint32, FreeRDP_ColorDepth, 32);
     PROFILE_SETTING(uint32, FreeRDP_RequestedProtocols, 0x0000000b);
-    /* RDPDR pulls in rdpsnd sys:fake for protocol compatibility, not playback. */
+    /* RDPSND client channel; AAudio backend renders PCM on the Android device. */
     PROFILE_SETTING(bool, FreeRDP_AudioPlayback, !compatibility && remote_audio);
     PROFILE_SETTING(bool, FreeRDP_AudioCapture, FALSE);
     /* GNOME Remote Desktop requires real RDPGFX even when AVC is disabled.
@@ -1392,12 +1393,14 @@ static BOOL load_session_channels(freerdp* instance) {
         LOGE("Channel loading unexpectedly changed clipboard policy");
         return FALSE;
     }
-    /* Check AFTER upstream dependency expansion, not only our initial options.
-     * A duplicate load can turn fake rdpsnd into AudioPlayback=TRUE. */
-    if (freerdp_settings_get_bool(settings, FreeRDP_AudioPlayback) ||
+    /* Audio playback is allowed only when the session asked for it (and the
+     * compatibility profile cannot carry it). Capture must never be enabled. */
+    const BOOL expected_audio = owner && owner->remote_audio_enabled && !owner->compatibility_mode;
+    const BOOL audio_playback = freerdp_settings_get_bool(settings, FreeRDP_AudioPlayback);
+    if ((!expected_audio && audio_playback) ||
         freerdp_settings_get_bool(settings, FreeRDP_AudioCapture) ||
         !rdpsync_drive_settings_valid(owner ? owner->drive : NULL, settings)) {
-        LOGE("Channel loading unexpectedly enabled audio or device redirection");
+        LOGE("Channel loading violated audio or device redirection policy");
         RdpSession* session = s_from_ctx(instance->context);
         if (session) s_error(session, "通道隐私设置不一致，已阻止连接");
         return FALSE;

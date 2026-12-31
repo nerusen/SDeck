@@ -280,7 +280,6 @@ internal fun FloatingCustomKeyBar(
                                         FloatingShortcutButton(combo.label) {
                                             lastInteractionTick++
                                             onExecuteShortcut(combo)
-                                            expanded = false
                                         }
                                     }
                                     FloatingShortcutButton(stringResource(R.string.floating_custom_keys_hide)) {

@@ -250,7 +250,7 @@ fun DeviceEditScreen(
                 width = w,
                 height = h,
                 clipboardSync = clipboardSync,
-                remoteAudio = soundMode == "REMOTE",
+                remoteAudio = soundMode == "LOCAL",
                 adminMode = adminMode,
                 orientationOverride = orientationOverride,
                 soundMode = soundMode,

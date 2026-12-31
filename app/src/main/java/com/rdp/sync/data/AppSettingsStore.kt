@@ -441,7 +441,7 @@ class AppSettingsStore(private val context: Context) {
     }
 
     companion object {
-        const val MAX_CUSTOM_COMBOS = 6
+        const val MAX_CUSTOM_COMBOS = 10
         val DEFAULT_CUSTOM_SHORTCUT_COMBOS = listOf(
             CustomShortcutCombo("default-ctrl-shift-v", "Ctrl+Shift+V", listOf("CTRL", "SHIFT"), "V"),
             CustomShortcutCombo("default-ctrl-c", "Ctrl+C", listOf("CTRL"), "C"),

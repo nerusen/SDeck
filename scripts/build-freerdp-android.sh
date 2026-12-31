@@ -228,8 +228,8 @@ record = {
 (build / ("rdpsync-native-provenance-" + sys.argv[4] + ".json")).write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
 PYPROVENANCE
 
-# RDPDR requires RDPSND sys:fake even with audio playback disabled. Build that
-# protocol dependency without Android/host audio backends or microphone capture.
+# RDPSND client with the Android AAudio playback backend (API 26+) so RDP
+# remote audio is really rendered on the device. Microphone capture stays off.
 # Build FreeRDP
 BUILD_OUT="$BUILD_DIR/build-$BUILD_ARCH"
 mkdir -p "$BUILD_OUT"
@@ -251,7 +251,7 @@ cmake "$FREERDP_DIR" \
     -DWITH_PULSE=OFF \
     -DWITH_ALSA=OFF \
     -DWITH_OPENSLES=OFF \
-    -DWITH_AAUDIO=OFF \
+    -DWITH_AAUDIO=ON \
     -DWITH_OSS=OFF \
     -DWITH_SNDIO=OFF \
     -DWITH_FFMPEG=OFF \
